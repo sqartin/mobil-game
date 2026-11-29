@@ -289,6 +289,29 @@ export function createContext(game, def, opts) {
     },
     // ---- player
     putPlayer, seatPlayer,
+    /** Face-to-face talk / cutscene: if the player sits in a car of their own (not one this mission spawned) that is
+     *  (nearly) stopped, they get out with the normal door animation first, so conversations happen on foot.
+     *  Driving banter keeps going: a moving car or a mission vehicle is left alone. */
+    stepOut() {
+      const v = player.inVehicle ? player.vehicle : null;
+      if (!v || vehicles.indexOf(v) >= 0 || pilot.fast) return Promise.resolve();
+      const first = !m._talked; m._talked = true;
+      // the mission's first talk (the player rolled into the start marker, up to 12 m/s): brake the car to a stop first;
+      // later talks only step out of a car that is already (nearly) stopped
+      if (!first && Math.abs(num(v.speed, 0)) > 3) return Promise.resolve();
+      let t = 1.6, brake = 2.5, out = false;
+      return waiter((dt) => {
+        if (!player.inVehicle || player.vehicle !== v) return true;
+        const b = v.body;
+        if (!out && Math.abs(num(v.speed, 0)) > 1.2 && brake > 0) {
+          brake -= dt;
+          if (b && b.velocity) { const k = Math.exp(-3.5 * dt); b.velocity.x *= k; b.velocity.z *= k; if (b.angularVelocity) b.angularVelocity.y *= k; }
+          return false;
+        }
+        if (!out) { out = true; safe(() => player.exitVehicle({})); }
+        t -= dt; return !player.inVehicle || t <= 0;
+      }, null, 'wait');
+    },
     freeze(b) { player.frozen = !!b; },
     give(weapon, ammo) {
       const inv = player.inventory;
