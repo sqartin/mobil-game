@@ -116,7 +116,7 @@ export function createFootControl(game, player, state) {
   let drawn = false, drawT = 0, holsterT = 0, idleT = 0, fireQueue = 0, lastShot = -10;
   let cycleT = 0, cyclePending = false, shownHolster = null, lastFirearm = null, lastCurrent = null, wasSwimming = false;
   let climbShown = false, climbHud = false;
-  let lockAge = 0, lockErr = 1, swipe = 0, switchCd = 0, losT = 0, lastDead = null;
+  let lockAge = 0, lockErr = 1, swipe = 0, switchCd = 0, losT = 0, lastDead = null, lastDeadT = -1e9;
   const attackers = [];                    // [entity, time, ...] who hurt the player recently (lock priority)
   function assist() {
     const st = game.settings || {};
@@ -143,7 +143,7 @@ export function createFootControl(game, player, state) {
   const offDied = game.events.on('character:died', (e) => {
     const c = e && e.character;
     if (!c) return;
-    if (c === lock) { lastDead = c; lock = null; lockT = 0; }           // the next target is picked at once
+    if (c === lock) { lastDead = c; lastDeadT = game.time.elapsed; lock = null; lockT = 0; }           // the next target is picked at once
     const i = attackers.indexOf(c); if (i >= 0) attackers.splice(i, 2);
   });
   const offRemoved = game.events.on('character:removed', (e) => {
@@ -406,7 +406,11 @@ export function createFootControl(game, player, state) {
     }
     if (!lock) {
       lockT -= dt;
-      if (lockT <= 0) { lockT = LOCK_REFRESH; lock = bestLock(ch, r, cone, lastDead, 0); lockAge = 0; lockErr = 1; losT = 0.15; }
+      // right after a kill the next hostile is searched in the full ('high') cone, so the fight flows on; bystanders
+      // still need the crosshair on them below 'high' (autoPickable)
+      const afterKill = A.cone > 0 && game.time.elapsed - lastDeadT < 1.2;
+      const c2 = afterKill ? Math.max(cone, cone / A.cone) : cone;
+      if (lockT <= 0) { lockT = LOCK_REFRESH; lock = bestLock(ch, r, c2, lastDead, 0); lockAge = 0; lockErr = 1; losT = 0.15; }
     }
     if (!lock) { lockErr = 1; return; }
     lockAge += dt;
