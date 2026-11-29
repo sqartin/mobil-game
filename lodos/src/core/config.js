@@ -136,7 +136,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   lookSmoothing: true,
   lookSensAim: 0.75,        // look sensitivity multiplier while aiming
   lookSensVehicle: 1.0,     // look sensitivity multiplier in vehicles
-  autoAim: true,
+  autoAim: true,            // legacy switch (false = aim assist off when aimAssist is not set)
+  aimAssist: 'medium',      // 'off' | 'low' | 'medium' | 'high': aim assist strength (entities/playerFoot.js ASSIST)
   showFps: false,
   subtitles: true,
   cameraShake: true,

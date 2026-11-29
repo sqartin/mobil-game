@@ -53,6 +53,8 @@ function viewErr(c) {
 
 try {
   player.spawn({ x: 0, z: 0, yaw: 0 });
+  const setA = (v) => (game.setSetting ? game.setSetting('aimAssist', v) : (game.settings.aimAssist = v));
+  setA('high');   // the classic lock checks below (bystanders lockable)
   game.advance(0.5);
   player.inventory.give('pistol', 400); player.inventory.give('sniper', 60); player.inventory.give('rocket', 10);
   player.inventory.select('pistol');
@@ -115,14 +117,14 @@ try {
   input.hold('aim', false); if (input.scheme === 'touch') input.tap('aim');
   game.advance(1);
   // ---- autoAim off: no lock, no view pull
-  game.setSetting ? game.setSetting('autoAim', false) : (game.settings.autoAim = false);
+  setA('off');
   rig.yaw = sideOf(shooter) + 0.08; game.advance(0.05); const y0 = rig.yaw;
   input.hold('aim', true); if (input.scheme === 'touch') { input.hold('aim', false); input.tap('aim'); }
   game.advance(0.8);
   R.notes.off = { lock: !!(foot() && foot().lockTarget === shooter && false), yawMoved: r3(Math.abs(rig.yaw - y0)) };
   check('autoAim off: the view is not pulled', Math.abs(rig.yaw - y0) < 0.01, R.notes.off);
   input.hold('aim', false); if (input.scheme === 'touch') input.tap('aim');
-  game.setSetting ? game.setSetting('autoAim', true) : (game.settings.autoAim = true);
+  setA('high');
   game.advance(1);
   // ---- sniper scope: pulled gently, player's look wins
   player.inventory.select('sniper'); game.advance(1);
@@ -137,6 +139,24 @@ try {
   await shot('scope_lock');
   input.hold('aim', false); if (input.scheme === 'touch') input.tap('aim');
   game.advance(0.8);
+  // ---- 'medium' / 'low': bystanders are never locked by themselves (only with the crosshair right on them)
+  player.inventory.select('pistol'); game.advance(1);
+  for (const lv of ['medium', 'low']) {
+    setA(lv);
+    const civs = [civL, civR, cop].filter((c) => c.alive);
+    const civ = civs[0];
+    if (civ) {
+      rig.yaw = sideOf(civ) + 0.09; rig.pitch = -0.02; game.advance(0.05); const y1 = rig.yaw;
+      input.hold('aim', true); if (input.scheme === 'touch') { input.hold('aim', false); input.tap('aim'); }
+      game.advance(0.8);
+      const lk = lockOf();
+      R.notes['bystander_' + lv] = { lock: lk && lk.team, yawMoved: r3(Math.abs(rig.yaw - y1)) };
+      check(lv + ': no automatic lock on a bystander near the crosshair', !(lk && civs.includes(lk)) && Math.abs(rig.yaw - y1) < 0.01, R.notes['bystander_' + lv]);
+      input.hold('aim', false); if (input.scheme === 'touch') input.tap('aim');
+      game.advance(0.6);
+    }
+  }
+  setA('high');
   // ---- rocket: no head lock bracket
   player.inventory.select('rocket'); game.advance(1);
   input.hold('aim', true); if (input.scheme === 'touch') { input.hold('aim', false); input.tap('aim'); }

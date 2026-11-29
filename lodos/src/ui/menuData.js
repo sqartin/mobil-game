@@ -30,7 +30,7 @@ export const SETTINGS_TABS = [
     { key: 'touchLook', label: 'Dokunmatik bakış', hint: 'Ekranı sürükleyerek ya da sağ joystick ile etrafa bak.', type: 'seg', options: [['drag', 'Sürükle'], ['joystick', 'Joystick']], def: 'drag' },
     { key: 'touchStick', label: 'Sol çubuk', hint: 'Serbest: parmağını koyduğun yerde belirir. Sabit: hep aynı yerde durur.', type: 'seg', options: [['floating', 'Serbest'], ['fixed', 'Sabit']], def: 'floating' },
     { key: 'steerMode', label: 'Dokunmatik direksiyon', hint: 'Aracı joystick ya da sol / sağ düğmeleriyle yönlendir.', type: 'seg', options: [['joystick', 'Joystick'], ['buttons', 'Düğmeler']] },
-    { key: 'autoAim', label: 'Otomatik nişan', type: 'toggle' },
+    { key: 'aimAssist', label: 'Nişan yardımı', hint: 'Kapalı: hiç yardım yok. Hafif / Orta: yalnızca sana saldıranlara ve düşmanlara kilitlenir, masumlara ancak nişangâh tam üstündeyse. Güçlü: herkese geniş alanda kilitlenir.', type: 'seg', options: [['off', 'Kapalı'], ['low', 'Hafif'], ['medium', 'Orta'], ['high', 'Güçlü']], def: 'medium' },
     { key: 'vibration', label: 'Titreşim', type: 'toggle' },
   ] },
   { id: 'game', label: 'Oynanış', icon: 'flag', rows: [

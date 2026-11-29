@@ -23,7 +23,8 @@
 // (character.climbHint) the jump action shows the prompt "Tırman" and climbs it (also higher walls, up to 4 m).
 // On land, jump into a low wall (0.55..1.95 m) mantles onto it (characters.js).
 //
-// Aim assist (settings.autoAim, on by default; firearms except the rocket launcher): while aiming or firing the
+// Aim assist (settings.aimAssist 'off' | 'low' | 'medium' | 'high', default 'medium' — see ASSIST; firearms except the
+// rocket launcher; below 'high' it never picks bystanders by itself, only hostiles / recent attackers): while aiming or firing the
 // best head is locked — inside a cone around the view (wider on touch / gamepad and when hip-firing), in range, in
 // sight; priority: characters that shot the player in the last 8 s > hostiles (gangs, police while wanted) > police >
 // civilians. The camera view is eased onto the locked head (fast snap, then tracking; never an instant jump), so
@@ -75,6 +76,16 @@ const SNAP_RATE = 16, TRACK_RATE = 11;     // 1/s camera ease onto a new lock / 
 const SWIPE = 0.07;                         // rad of decayed look input that switches the lock to the next target
 const SWITCH_CONE = 1.0;                    // rad around the view searched for the next target when switching
 const ATTACKER_MEMORY = 8;                  // s a character that hurt the player stays top lock priority
+// settings.aimAssist strength ('off' | 'low' | 'medium' | 'high'; legacy settings.autoAim === false = 'off'):
+//   cone  × the lock cone · rate × the camera pull · pick = target-pick cone (rad) · hip = lock while hip-firing too ·
+//   any  = may lock / magnet onto bystanders (civilians, police while not wanted) — below 'high' only hostiles and
+//          recent attackers are picked automatically; anyone else only when the crosshair is right on them
+const ASSIST = {
+  off:    { cone: 0,    rate: 0,    pick: 0.032, hip: false, any: false },
+  low:    { cone: 0.32, rate: 0.35, pick: 0.045, hip: false, any: false },
+  medium: { cone: 0.6,  rate: 0.7,  pick: 0.07,  hip: true,  any: false },
+  high:   { cone: 1,    rate: 1,    pick: 0.1,   hip: true,  any: true },
+};
 
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
 const speedOf = (name, d) => { const v = CH[name]; return typeof v === 'number' && v > 0 ? v : d; };
@@ -107,6 +118,13 @@ export function createFootControl(game, player, state) {
   let climbShown = false, climbHud = false;
   let lockAge = 0, lockErr = 1, swipe = 0, switchCd = 0, losT = 0, lastDead = null;
   const attackers = [];                    // [entity, time, ...] who hurt the player recently (lock priority)
+  function assist() {
+    const st = game.settings || {};
+    const lv = ASSIST[st.aimAssist] ? st.aimAssist : st.autoAim === false ? 'off' : 'medium';
+    return ASSIST[lv];
+  }
+  /** Can the assist pick c without the crosshair being on it? (hostiles / attackers always; bystanders only on 'high') */
+  function autoPickable(c) { return assist().any || isHostile(c) || attacker(c); }
 
   const offShot = game.events.on('combat:shot', (e) => {
     if (!e || e.owner !== state.character) return;
@@ -197,7 +215,7 @@ export function createFootControl(game, player, state) {
     let best = null, bestScore = Infinity;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (!isTargetable(c)) continue;
+      if (!isTargetable(c) || !autoPickable(c)) continue;
       const px = c.position.x - _a.x, py = c.position.y + 1.4 - _a.y, pz = c.position.z - _a.z;
       const along = px * _rd.x + py * _rd.y + pz * _rd.z;
       if (along < 0.3 || along > wall + 1) continue;
@@ -335,7 +353,7 @@ export function createFootControl(game, player, state) {
     let best = null, bestScore = Infinity;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (c === exclude || c === lock && dirSign || !isTargetable(c)) continue;
+      if (c === exclude || c === lock && dirSign || !isTargetable(c) || !autoPickable(c)) continue;
       const px = c.position.x - ch.position.x, pz = c.position.z - ch.position.z;
       const flat = Math.hypot(px, pz);
       if (flat > range || flat < 0.4) continue;
@@ -363,7 +381,8 @@ export function createFootControl(game, player, state) {
     const inp = game.input, rig = game.cameraRig;
     const r = Math.min(range, scope ? 220 : 70);
     const touchy = scheme === 'touch' || scheme === 'gamepad';
-    const cone = scope ? 0.1 : (aiming ? 0.3 : 0.45) + (touchy ? 0.1 : 0);
+    const A = assist();
+    const cone = (scope ? 0.1 : (aiming ? 0.3 : 0.45) + (touchy ? 0.1 : 0)) * A.cone;
     // swipe (look input) while locked → next target on that side
     const lx = num(inp.lookX);
     swipe = swipe * Math.exp(-dt / 0.15) + lx;
@@ -406,6 +425,7 @@ export function createFootControl(game, player, state) {
     let rate = lockAge < 0.3 ? SNAP_RATE : TRACK_RATE;
     if (scope) rate = 4;
     if (!firing && !aiming) rate *= 0.6;
+    rate *= A.rate;
     const k = 1 - Math.exp(-rate * dt);
     rig.yaw = wrapAngle(camYaw + ey * k);
     rig.pitch = clamp(camPitch + ep * k, -1.1, 0.9);
@@ -553,15 +573,15 @@ export function createFootControl(game, player, state) {
       }
 
       // ---- aim assist (settings.autoAim): head lock on the best target, camera eased onto it (see header)
-      const assistOn = game.settings.autoAim !== false;
+      const AS = assist(), assistOn = AS.cone > 0;
       const scopeWeapon = !!(W && W.scope > 0);
       const projWeapon = !!(W && W.projectile);
-      const assisted = armed && stance && assistOn && !projWeapon && !downed && !busy;
+      const assisted = armed && stance && assistOn && (aiming || AS.hip) && !projWeapon && !downed && !busy;
       if (assisted) updateLock(ch, dt, range, aiming, scopeWeapon && aiming, scheme, firePressed || fireHeld);
       else dropLock();
 
       // ---- crosshair target sampling (also feeds the facing below)
-      const cone = assistOn || scheme === 'touch' || scheme === 'gamepad' ? CONE_ASSIST : CONE_MOUSE;
+      const cone = AS.pick;   // target-pick cone around the crosshair (CONE_MOUSE when the assist is off)
       let centreHit = null;
       if (armed && !downed) {
         centreT -= dt;
