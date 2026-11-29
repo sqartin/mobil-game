@@ -20,3 +20,4 @@ Diğer her şey (araçlar, karakterler, binalar, ses, müzik) kodla üretilir.
 Mimari ve modül sözleşmesi: `ARCHITECTURE.md`.
 
 Proje ve geliştirme geçmişi: `docs/GELISTIRME_GECMISI.md`.
+Başka bir bilgisayara kurulum: `docs/KURULUM.md`.
