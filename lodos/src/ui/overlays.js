@@ -30,7 +30,7 @@ const LOAD_TIPS = [
 const LOAD_LABELS = {
   input: 'Kontroller hazırlanıyor', audio: 'Ses ayarlanıyor', physics: 'Fizik kuruluyor', world: 'Şehir kuruluyor', sky: 'Gökyüzü boyanıyor',
   fx: 'Efektler hazırlanıyor', markers: 'İşaretler diziliyor', vehicles: 'Araçlar park ediliyor', characters: 'Sokaklar doluyor', combat: 'Cephane sayılıyor',
-  pickups: 'Paketler saklanıyor', player: 'Deniz uyanıyor', aiDrivers: 'Sürücüler yola çıkıyor', traffic: 'Trafik akıyor', peds: 'Kalabalık toplanıyor',
+  pickups: 'Paketler saklanıyor', player: 'Yasin uyanıyor', aiDrivers: 'Sürücüler yola çıkıyor', traffic: 'Trafik akıyor', peds: 'Kalabalık toplanıyor',
   npcs: 'Tanıdık yüzler geliyor', wanted: 'Fenerler yanıyor', police: 'Devriyeler çıkıyor', missions: 'Görevler yazılıyor', activities: 'Dükkânlar açılıyor',
   cameraRig: 'Kamera kuruluyor', ui: 'Göstergeler ayarlanıyor', postfx: 'Işık dengeleniyor', flow: 'Lodos esiyor', debug: 'Son kontroller',
 };

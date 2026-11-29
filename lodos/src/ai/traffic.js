@@ -417,7 +417,19 @@ export function createTraffic(game) {
       let dx = p.x - tp.x, dz = p.z - tp.z; const l = Math.hypot(dx, dz) || 1;
       dx /= l; dz /= l;
       const k = hash2(c.id | 0, 5, 1) - 0.5;                              // everyone veers a little differently
-      c.move(dx - dz * k, dz + dx * k, w.t < 12 && l < 45 ? RUN : WALK);
+      let mx = dx - dz * k, mz = dz + dx * k;
+      // blocked (wall, shopfront, car) or heading into the sea: slide off sideways for a while; after a few tries
+      // just stand there instead of running on the spot
+      const moved = w.lx === undefined ? 1 : Math.hypot(p.x - w.lx, p.z - w.lz);
+      w.lx = p.x; w.lz = p.z;
+      const wl = game.world, ahead = wl && wl.isWater ? wl.isWater(p.x + mx * 1.5, p.z + mz * 1.5) : false;
+      if ((w.moving && moved < 0.2) || ahead) {
+        w.side = w.side ? -w.side : (k < 0 ? -1 : 1); w.sideT = 2.4; w.flips = (w.flips || 0) + 1;
+      }
+      if (w.flips > 5) { c.move(0, 0, 0); w.moving = false; continue; }
+      if (w.sideT > 0) { w.sideT -= 0.3; const sx = -mz * w.side, sz = mx * w.side; mx = sx; mz = sz; }
+      w.moving = true;
+      c.move(mx, mz, w.t < 12 && l < 45 ? RUN : WALK);
     }
   }
 

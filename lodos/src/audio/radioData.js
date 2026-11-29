@@ -21,7 +21,7 @@ export const RADIO_STATIONS = [
   {
     id: 'lodos', name: 'Lodos FM', freq: '98.4', genre: 'Synthwave · pop', dj: 'DJ Poyraz', color: '#ff8a4c',
     jingle: { root: 57, notes: [0, 7, 12, 16, 19], wave: 'sawtooth', tempo: 0.11 },
-    music: [{ gen: 'lodos' }, { gen: 'lodos' }, { gen: 'lodos' }, { gen: 'lodos' }],
+    music: [{ rec: 'newer_wave' }, { gen: 'lodos' }, { rec: 'voltaic' }, { rec: 'neon_laser_horizon' }, { gen: 'lodos' }, { rec: 'miami_nights' }],
     fallback: 'lodos', bed: 'lodos', ads: 2, news: 0.35,
     idents: ['Lodos FM, 98.4! Rüzgâr hep güneyden eser.', 'Burası Lodos FM. Şehrin en sıcak rüzgârı.', 'Lodos FM 98.4 — gece gündüz, sahil yolunda.'],
     intros: [
@@ -41,7 +41,7 @@ export const RADIO_STATIONS = [
   {
     id: 'kordon', name: 'Moda FM', freq: '91.2', genre: 'Lo-fi · chill', dj: 'Melis', color: '#9fc9ff',
     jingle: { root: 60, notes: [0, 4, 7, 11, 14], wave: 'triangle', tempo: 0.16 },
-    music: [{ gen: 'kordon' }, { rec: 'cloud_dancer' }, { gen: 'kordon' }, { gen: 'kordon' }],
+    music: [{ gen: 'kordon' }, { rec: 'cloud_dancer' }, { rec: 'chill_wave' }, { gen: 'kordon' }, { rec: 'bossa_antigua' }, { rec: 'backbay_lounge' }],
     fallback: 'kordon', bed: 'kordon', ads: 1, news: 0.2,
     idents: ['Moda FM 91.2. Yavaşla biraz.', 'Moda FM — çay demli, ritim yumuşak.', 'Moda FM. Martılar ve biz.'],
     intros: [
@@ -59,7 +59,7 @@ export const RADIO_STATIONS = [
   {
     id: 'anadolu', name: 'Anadolu Ekspres', freq: '94.6', genre: 'Hicaz groove · dünya', dj: 'Kemal Abi', color: '#ffcf5a',
     jingle: { root: 50, notes: [0, 1, 4, 5, 7, 12], wave: 'sawtooth', tempo: 0.1, scale: 'hicaz' },
-    music: [{ gen: 'anadolu' }, { rec: 'tabuk' }, { gen: 'anadolu' }, { rec: 'digya' }, { gen: 'anadolu' }],
+    music: [{ gen: 'anadolu' }, { rec: 'tabuk' }, { rec: 'mystery_bazaar' }, { rec: 'ibn_al_noor' }, { gen: 'anadolu' }, { rec: 'digya' }, { rec: 'finding_the_balance' }, { rec: 'return_of_the_mummy' }],
     fallback: 'anadolu', bed: 'anadolu', ads: 1, news: 0.3,
     idents: ['Anadolu Ekspres! Kalkış Haydarpaşa, varış gönlünüz.', 'Anadolu Ekspres 94.6 — bağlama değil ama ona yakın.', 'Ekspres yine raylarda!'],
     intros: [
@@ -77,7 +77,7 @@ export const RADIO_STATIONS = [
   {
     id: 'gece', name: 'Gece Vardiyası', freq: '103.3', genre: 'Tekno · elektronik', dj: 'Nöbetçi', color: '#b48cff',
     jingle: { root: 45, notes: [0, 0, 12, 0, 10, 0], wave: 'square', tempo: 0.09 },
-    music: [{ gen: 'gece' }, { rec: 'club_seamus' }, { gen: 'gece' }, { gen: 'gece' }],
+    music: [{ gen: 'gece' }, { rec: 'club_seamus' }, { rec: 'brain_dance' }, { gen: 'gece' }, { rec: 'district_four' }, { rec: 'shiny_tech' }],
     fallback: 'gece', bed: 'gece', ads: 1, news: 0.15,
     idents: ['Gece Vardiyası. Şehir uyurken biz çalışırız.', '103.3 — Gece Vardiyası. Bas, bas, bas.', 'Gece Vardiyası. Işıkları kapatın.'],
     intros: [
@@ -94,7 +94,7 @@ export const RADIO_STATIONS = [
   {
     id: 'bogaz', name: 'Boğaz Rock', freq: '101.7', genre: 'Rock', dj: 'Kaan "Distorsiyon" Bey', color: '#ff5468',
     jingle: { root: 40, notes: [0, 7, 12, 10, 7], wave: 'sawtooth', tempo: 0.13, drive: true },
-    music: [{ rec: 'volatile_reaction' }, { rec: 'rocket_power' }, { rec: 'killers' }, { rec: 'hard_boiled' }],
+    music: [{ rec: 'volatile_reaction' }, { rec: 'twisted' }, { rec: 'rocket_power' }, { rec: 'exhilarate' }, { rec: 'killers' }, { rec: 'motherlode' }, { rec: 'hard_boiled' }],
     fallback: 'chase', bed: 'chase', ads: 2, news: 0,
     idents: ['Boğaz Rock 101.7! Sesi aç, köprüyü salla!', 'Boğaz Rock. Burada kimse yavaşlamaz.', 'Rock\'n\'roll Boğaz\'da yaşıyor. 101.7!'],
     intros: [
@@ -112,7 +112,7 @@ export const RADIO_STATIONS = [
   {
     id: 'kaldirim', name: 'Kaldırım FM', freq: '88.0', genre: 'Rap · beat', dj: 'MC Martı', color: '#46e0a8',
     jingle: { root: 49, notes: [0, 1, 4, 0, 7], wave: 'square', tempo: 0.12, scale: 'hicaz' },
-    music: [{ rec: 'hitman' }, { gen: 'trap' }, { rec: 'cipher' }, { gen: 'trap' }],
+    music: [{ rec: 'hitman' }, { rec: 'lewis_and_dekalb' }, { gen: 'trap' }, { rec: 'cipher' }, { rec: 'basic_implosion' }, { gen: 'trap' }, { rec: 'laser_groove' }],
     fallback: 'trap', bed: 'trap', ads: 2, news: 0.25,
     idents: ['Kaldırım FM — sokaktan, sokak için.', '88.0 Kaldırım FM. Mikrofon açık.', 'Kaldırım FM! Martı uçar, beat düşer.'],
     intros: [
@@ -130,7 +130,7 @@ export const RADIO_STATIONS = [
   {
     id: 'cayocagi', name: 'Çay Ocağı Radyo', freq: '96.0', genre: 'Sohbet · haber · swing', dj: 'Sabri Hoca', color: '#e8b27a',
     jingle: { root: 55, notes: [0, 4, 7, 12, 7, 4, 0], wave: 'triangle', tempo: 0.1 },
-    music: [{ rec: 'le_grand_chase' }, { talk: 2 }, { rec: 'hillbilly_swing' }, { talk: 2 }, { rec: 'sergios_magic_dustbin' }, { talk: 2 }],
+    music: [{ rec: 'le_grand_chase' }, { talk: 2 }, { rec: 'zazie' }, { rec: 'hillbilly_swing' }, { talk: 2 }, { rec: 'apero_hour' }, { rec: 'sergios_magic_dustbin' }, { talk: 2 }, { rec: 'night_in_venice' }],
     fallback: 'kordon', bed: 'kordon', ads: 2, news: 1,
     idents: ['Çay Ocağı Radyo — demli sohbet, taze haber.', 'Çay Ocağı Radyo 96.0. Bir çay söyleyin, dinleyin.', 'Burası Çay Ocağı Radyo. Tavşan kanı yayın.'],
     intros: [

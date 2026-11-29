@@ -49,7 +49,7 @@ function shell(R, wallLow, wallHigh, floorA, floorB, tile, stripe) {
   G.color(0x22e07a, 1.3).box(-0.2, 0.2, 2.56, 2.68, -hd, -hd + 0.04);
   const seg = 16, zc = -hd + 0.95;
   G.color(0xffd23f, 1.2);
-  for (let k = 0; k < seg; k++) {
+  for (let k = 0; k < (R.noRing ? 0 : seg); k++) {
     const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2, r0 = 0.5, r1 = 0.64;
     G._q([Math.sin(a0) * r1, 0.02, zc + Math.cos(a0) * r1], [Math.sin(a1) * r1, 0.02, zc + Math.cos(a1) * r1], [Math.sin(a1) * r0, 0.02, zc + Math.cos(a1) * r0], [Math.sin(a0) * r0, 0.02, zc + Math.cos(a0) * r0], 0, 1, 0, SIGN.white);
   }

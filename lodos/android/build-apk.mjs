@@ -22,6 +22,7 @@ const tools = process.env.LODOS_ANDROID_TOOLS || path.join(os.homedir(), '.lodos
 const work = path.join(here, '.build');
 const MIN_SDK = 24, TARGET_SDK = 34;
 const MAVEN = 'https://repo1.maven.org/maven2';
+const WIN = process.platform === 'win32', AAPT2 = WIN ? 'aapt2_64.exe' : 'aapt2_64';      // Windows: needs a JDK (javac, keytool) on PATH
 const JARS = {
   apktool: 'org/apktool/apktool-lib/2.12.1/apktool-lib-2.12.1.jar',
   dx: 'com/jakewharton/android/repackaged/dalvik-dx/16.0.1/dalvik-dx-16.0.1.jar',
@@ -37,9 +38,9 @@ async function ensureTools() {
   for (const k of Object.keys(JARS)) {
     if (!existsSync(jar(k))) { console.log(`[apk] downloading ${path.basename(JARS[k])}`); run('curl', ['-sS', '-fL', '-m', '900', '-o', jar(k), `${MAVEN}/${JARS[k]}`]); }
   }
-  if (!existsSync(path.join(tools, 'aapt2_64')) || !existsSync(path.join(tools, 'android-framework.jar'))) {
-    run('unzip', ['-o', '-q', '-j', jar('apktool'), 'prebuilt/linux/aapt2_64', 'prebuilt/android-framework.jar', '-d', tools]);
-    run('chmod', ['+x', path.join(tools, 'aapt2_64')]);
+  if (!existsSync(path.join(tools, AAPT2)) || !existsSync(path.join(tools, 'android-framework.jar'))) {
+    run('unzip', ['-o', '-q', '-j', jar('apktool'), `prebuilt/${WIN ? 'windows' : 'linux'}/${AAPT2}`, 'prebuilt/android-framework.jar', '-d', tools]);
+    if (!WIN) run('chmod', ['+x', path.join(tools, AAPT2)]);
   }
 }
 
@@ -57,7 +58,7 @@ await cp(path.join(root, 'dist', 'index.html'), path.join(www, 'index.html'));
 await cp(path.join(root, 'dist', 'game.js'), path.join(www, 'game.js'));
 if (existsSync(path.join(root, 'dist', 'assets'))) await cp(path.join(root, 'dist', 'assets'), path.join(www, 'assets'), { recursive: true });
 
-const aapt2 = path.join(tools, 'aapt2_64');
+const aapt2 = path.join(tools, AAPT2);
 const framework = path.join(tools, 'android-framework.jar');
 // 1. resources
 run(aapt2, ['compile', '--dir', path.join(here, 'res'), '-o', path.join(work, 'res.zip')]);
@@ -74,7 +75,7 @@ run('javac', ['--release', '8', '-Xlint:-options', '-nowarn', '-cp', jar('androi
   path.join(here, 'src/com/lodos/korfezi/MainActivity.java'), path.join(work, 'gen/com/lodos/korfezi/R.java')]);
 java(['-cp', jar('dx'), 'com.android.dx.command.Main', '--dex', `--min-sdk-version=${MIN_SDK}`, `--output=${path.join(work, 'classes.dex')}`, classes]);
 // 3. merge + zipalign
-process.stdout.write('[apk] ' + run('python3', [path.join(here, 'tools/align.py'), path.join(work, 'linked.apk'), path.join(work, 'classes.dex'), path.join(work, 'aligned.apk')]));
+process.stdout.write('[apk] ' + run(WIN ? 'python' : 'python3', [path.join(here, 'tools/align.py'), path.join(work, 'linked.apk'), path.join(work, 'classes.dex'), path.join(work, 'aligned.apk')]));
 // 4. sign + verify
 const ksDir = path.join(here, 'signing');
 const ks = path.join(ksDir, 'lodos-debug.p12');

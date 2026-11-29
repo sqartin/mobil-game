@@ -597,6 +597,13 @@ export function createNpcs(game) {
       let dx = p.x - f.x, dz = p.z - f.z;
       const d = Math.hypot(dx, dz) || 1;
       if (d > 70) { stop(n); return; }
+      // cornered (concave wall / dead end): after ~2 s without getting anywhere, cower instead of rubbing the corner
+      if (n.fleeAt === undefined || t - n.fleeAt > 1) {
+        const moved = n.fleeAt === undefined ? 9 : Math.hypot(p.x - n.fleeX, p.z - n.fleeZ);
+        n.fleeStuck = moved < 0.6 ? (n.fleeStuck || 0) + 1 : 0;
+        n.fleeAt = t; n.fleeX = p.x; n.fleeZ = p.z;
+        if (n.fleeStuck >= 2) { n.fleeStuck = 0; n.fleeAt = undefined; n.behavior = 'cower'; stop(n); return; }
+      }
       dx /= d; dz /= d;
       moveTo(n, p.x + dx * 6, p.z + dz * 6, RUN, t);
       return;

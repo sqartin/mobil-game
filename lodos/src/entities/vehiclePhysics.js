@@ -53,6 +53,52 @@ const CCD_STEP = 0.5;           // travel per step (m) above which the continuou
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v) => (typeof v === 'number' && v === v ? v : 0);
 
+const BAND_Y0 = 0.28;           // model-space bottom of the vehicle-only bumper band (m above the road)
+
+// Car-to-car contact filter. Box-box SAT between two level cars often picks a vertical axis (thin vertical overlap
+// of the hulls, nose dive under braking, deep overlap on a hard hit) and the solver then pushes one car up onto the
+// other or down under it. For two upright vehicles standing on roughly the same level the contact normal is made
+// horizontal (and the friction tangents rebuilt from it): impacts push cars apart / spin them, never lift them.
+// A car that really is on top of another (landed from a jump, or tipped over) keeps the plain contact.
+const _fn = new CANNON.Vec3();
+function carNormal(n, bi, bj) {
+  const hi = bi._vehHull, hj = bj._vehHull;
+  if (!hi || !hj) return false;
+  const qi = bi.quaternion, qj = bj.quaternion;
+  if (1 - 2 * (qi.x * qi.x + qi.z * qi.z) < 0.75 || 1 - 2 * (qj.x * qj.x + qj.z * qj.z) < 0.75) return false;
+  const yi = bi.position.y - hi.comY, yj = bj.position.y - hj.comY;      // road level under each car
+  if (yi > yj + hj.height * 0.5 || yj > yi + hi.height * 0.5) return false;
+  let nx = n.x, nz = n.z, l = Math.sqrt(nx * nx + nz * nz);
+  if (l < 0.35) {      // (nearly) vertical normal: push along the line between the cars instead
+    nx = bj.position.x - bi.position.x; nz = bj.position.z - bi.position.z;
+    const l2 = Math.sqrt(nx * nx + nz * nz);
+    if (l2 < 1e-4) return false;
+    l = l2;                                                              // ni points from bi to bj
+  }
+  n.set(nx / l, 0, nz / l);
+  return true;
+}
+function installCarContactFilter(world) {
+  const np = world && world.narrowphase;
+  if (!np || np._carFilter) return;
+  np._carFilter = true;
+  const base = np.getContacts;
+  np.getContacts = function (p1, p2, w, result, oldContacts, fResult, fPool) {
+    base.call(this, p1, p2, w, result, oldContacts, fResult, fPool);
+    for (let k = 0; k < result.length; k++) {
+      const c = result[k];
+      if (c.bi._vehHull && c.bj._vehHull) carNormal(c.ni, c.bi, c.bj);
+    }
+    // friction equations always come in tangent pairs built from one contact normal (t1 × t2)
+    for (let k = 0; k + 1 < fResult.length; k += 2) {
+      const a = fResult[k], b = fResult[k + 1];
+      if (!a.bi._vehHull || !a.bj._vehHull || a.bi !== b.bi || a.bj !== b.bj) continue;
+      a.t.cross(b.t, _fn);
+      if (carNormal(_fn, a.bi, a.bj)) _fn.tangents(a.t, b.t);
+    }
+  };
+}
+
 
 export class VehicleSim {
   constructor(physics, rays, def, handling, entity) {
@@ -66,6 +112,21 @@ export class VehicleSim {
     for (const s of H.shapes) {
       body.addShape(new CANNON.Box(new CANNON.Vec3(s.half[0], s.half[1], s.half[2])), new CANNON.Vec3(s.offset[0], s.offset[1], s.offset[2]));
     }
+    // car-to-car bumper band: the body box starts at the bumper line (~0.45 m) so ramps meet the wheels first, which
+    // left the space below it open — a low nose slid under a taller car's box and lifted it. This box (vehicle-only
+    // filter: never touches kerbs, ground, peds or props) fills the bumper down to BAND_Y0 so all hulls overlap.
+    const s0 = H.shapes[0];
+    if (s0 && def.kind !== 'bike') {
+      const y0 = BAND_Y0 - H.comY, y1 = s0.offset[1] - s0.half[1] + 0.02;
+      if (y1 - y0 > 0.05) {
+        const band = new CANNON.Box(new CANNON.Vec3(s0.half[0], (y1 - y0) / 2, s0.half[2] * 0.97));
+        band.collisionFilterGroup = physics.groups.VEHICLE;
+        band.collisionFilterMask = physics.groups.VEHICLE;
+        body.addShape(band, new CANNON.Vec3(s0.offset[0], (y0 + y1) / 2, s0.offset[2]));
+      }
+    }
+    body._vehHull = { comY: H.comY, height: def.height };       // read by the car-car contact filter below
+    installCarContactFilter(physics.world);
     body.collisionFilterGroup = physics.groups.VEHICLE;
     body.collisionFilterMask = physics.masks.VEHICLE;
     body.linearDamping = 0;
@@ -463,7 +524,7 @@ export class VehicleSim {
       const surf = SURFACES[this.surface[i]];
       const grip = surf.grip + (1 - surf.grip) * H.offroad * 0.5;
       const mu = T.muLat * grip * (1 - 0.25 * wet * surf.wet) * (rear ? T.rearGrip : 1) * clamp(1 - T.loadSens * (Fn / F0 - 1), 0.78, 1.1) * skillGrip;
-      const FmaxY = mu * Fn, FmaxX = FmaxY * T.longRatio;
+      const FmaxY = mu * Fn, FmaxX = FmaxY * T.longRatio * (brk > 0.05 ? T.brakeGrip || 1 : 1);   // brakeGrip: firmer stops
       const vl = vlong[i], vs = vlat[i];
       const hx = WF[i3], hy = WF[i3 + 1], hz = WF[i3 + 2], sxw = WS[i3], syw = WS[i3 + 1], szw = WS[i3 + 2];
       let fxN = 0, fyN = 0, rho = 0, FyT = 0, FxT = 0, over = 0, locked = false;

@@ -1,5 +1,5 @@
 // Character styling on realistic skins (characterSkins.js): hairstyles, beards / moustaches and tattoos — used by the
-// barber / tattoo parlours (gameplay/salon.js) for the player (Deniz). Everything is derived at runtime from the
+// barber / tattoo parlours (gameplay/salon.js) for the player (Yasin). Everything is derived at runtime from the
 // avatar's own data, so nothing floats: the scanned head's hair is baked into its texture and its mesh is fixed, so
 //   · HEAD PAINT: a copy of the avatar atlas is repainted in the head UV island by a tiny software rasteriser that knows
 //     the bind-pose 3D position of every texel: baked hair → scalp skin (kel / any new style), new hair colour under
@@ -25,9 +25,10 @@ import * as THREE from 'three';
 import { BONE } from './characterModel.js';
 
 export const HAIR_STYLES = Object.freeze([
-  { id: 'dogal', name: 'Doğal', desc: 'Deniz\'in kendi saçı', price: 0 },
+  { id: 'dogal', name: 'Doğal', desc: 'Yasin\'in kendi saçı', price: 0 },
   { id: 'kisa', name: 'Kısa kesim', desc: 'Klasik makas, düzgün yan', price: 80 },
   { id: 'fade', name: 'Fade', desc: 'Yanlar sıfır, üstü dolgun', price: 120 },
+  { id: 'kazima', name: 'Kazıma', desc: 'Yanlar ustura, üstü dik ve yüksek', price: 140 },
   { id: 'uzun', name: 'Uzun saç', desc: 'Omuzlara kadar', price: 220 },
   { id: 'kel', name: 'Kel', desc: 'Usturayla sıfır', price: 60 },
   { id: 'topuz', name: 'Topuz', desc: 'Geriye toplanmış, yanlar kısa', price: 160 },
@@ -151,6 +152,14 @@ function hairAt(style, n, x, y, z, out) {
   let m = 0, t = 0;
   switch (style) {
     case 'kisa': m = natural(n, 0.02); t = 0.004 + 0.004 * ss(0.35, 0.95, n.Y); break;
+    // high-top: a sharp line well above the temples, everything below shaved; a tall, flat-ish block on top
+    case 'kazima': {
+      // narrow upright block on the crown only (back of the head shaved too); thickest at the front-top, thin at the edges
+      const ax = Math.abs(n.X);
+      m = natural(n, 0.02) * ss(0.74, 0.8, n.Y) * (1 - ss(0.46, 0.58, ax)) * ss(0.3, 0.42, n.Z);
+      t = (0.006 + 0.04 * ss(0.8, 0.97, n.Y)) * ss(0.32, 0.62, n.Z) * (1 - 0.7 * ss(0.25, 0.5, ax));
+      break;
+    }
     case 'fade': m = natural(n, 0.02) * ss(0.48, 0.66, n.Y); t = 0.004 + 0.016 * ss(0.55, 1.0, n.Y) * ss(0.25, 0.9, n.Z); break;
     case 'uzun': { const hl = lerpTable(HAIRLINE_LONG, n.Z); m = ss(hl - 0.03, hl + 0.06, n.Y); t = 0.007 + 0.006 * ss(0.3, 0.95, n.Y); break; }
     case 'topuz': m = natural(n, 0.0); t = 0.003 + 0.003 * ss(0.5, 1, n.Y); break;
@@ -459,7 +468,10 @@ function paintHead(A, map, style, colorHex) {
     return sampleRefs(A, tmp, W, H);
   })();
   const skin = ref.skin, hairRef = ref.hair;
-  const scalp = [Math.min(255, skin[0] * 1.02 + 2), Math.min(255, skin[1] * 1.01 + 2), Math.min(255, skin[2] * 1.01 + 2)];
+  // a shaved scalp is paler and greyer than the (lit, ruddy) face it is sampled from: desaturate and dim it a little,
+  // or a kazıma reads as a bright orange dome
+  const sl = (skin[0] + skin[1] + skin[2]) / 3;
+  const scalp = [0, 1, 2].map((i) => Math.min(255, (skin[i] + (sl - skin[i]) * 0.35) * 0.9 + 2));
   const hc = colorHex == null ? hairRef : hexRGB(colorHex);
   const keepLine = hairStyleKeeps(style.hair);
   const dHS = [hairRef[0] - skin[0], hairRef[1] - skin[1], hairRef[2] - skin[2]], dd = dHS[0] * dHS[0] + dHS[1] * dHS[1] + dHS[2] * dHS[2] || 1;
@@ -486,10 +498,13 @@ function paintHead(A, map, style, colorHex) {
       nrm(A, x, y, z, _n);
       const o = (py * rw + px) * 4;
       let r = src[o], g = src[o + 1], bl = src[o + 2];
-      const zone = natural(_n, 0.1) * (1 - ears(_n) * 0.6);
+      // kazıma: the whole back / sides / nape are shaved too (not only above the natural hairline); the face is kept
+      const zone = hairStyle === 'kazima'
+        ? Math.max(natural(_n, 0.1), (1 - ss(0.62, 0.74, _n.Z)) * ss(-0.75, -0.6, _n.Y), ss(0.5, 0.62, Math.abs(_n.X)) * (1 - ss(0.8, 0.88, _n.Z)) * ss(-0.3, -0.15, _n.Y))
+        : natural(_n, 0.1) * (1 - ears(_n) * 0.6);
       if (zone > 0 && (changeScalp || recolor)) {
         const hn = clamp(((r - skin[0]) * dHS[0] + (g - skin[1]) * dHS[1] + (bl - skin[2]) * dHS[2]) / dd, 0, 1);
-        const was = ss(0.12, 0.5, hn) * zone;
+        const was = (hairStyle === 'kazima' ? ss(0.04, 0.28, hn) : ss(0.12, 0.5, hn)) * zone;
         if (changeScalp && was > 0 && keepLine) {
           // full styles keep the natural hairline / sideburns: the baked hair takes the new colour (its own shading kept)
           const l = clamp((r + g + bl) / (3 * Math.max(20, (hairRef[0] + hairRef[1] + hairRef[2]) / 3)), 0.6, 1.4);
@@ -506,11 +521,11 @@ function paintHead(A, map, style, colorHex) {
       if (changeScalp && hairStyle !== 'kel') {
         hairAt(hairStyle, _n, x, y, z, _h);
         let m = _h.m;
-        if (hairStyle === 'fade' || hairStyle === 'topuz') {
+        if (hairStyle === 'fade' || hairStyle === 'topuz' || hairStyle === 'kazima') {
           // stubble on the clipped sides (fade gradient from the ear up)
           const side = natural(_n, 0.02) * (1 - m);
           const dots = vnoise(x * 900, y * 900, z * 900) > 0.45 ? 1 : 0.35;
-          const k2 = side * (hairStyle === 'fade' ? 0.25 + 0.45 * ss(0.0, 0.5, _n.Y) : 0.5) * dots;
+          const k2 = side * (hairStyle === 'kazima' ? 0.3 : hairStyle === 'fade' ? 0.25 + 0.45 * ss(0.0, 0.5, _n.Y) : 0.5) * dots;   // kazıma: razor-short, skin shows
           r += (hc[0] - r) * k2; g += (hc[1] - g) * k2; bl += (hc[2] - bl) * k2;
         }
         if (m > 0) {

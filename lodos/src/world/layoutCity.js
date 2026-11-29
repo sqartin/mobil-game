@@ -235,7 +235,7 @@ export function authorAreas() {
   add('tank_farm', 'tank_farm', 'Gazhane Tankları', 'dirt', 'rect', rect(950, 400, 150, 76));
   add('quay_marina', 'quay', 'Kalamış Marina', 'sidewalk', 'rect', rect(486, 788, 44, 20));
   // Beylerbeyi
-  add('estate', 'garden', 'Baron Yalısı', 'grass', 'rect', rect(inlandX(-650, 28), -650, 40, 60));
+  add('estate', 'garden', 'Volkan Yalısı', 'grass', 'rect', rect(inlandX(-650, 28), -650, 40, 60));
   add('viewpoint', 'plaza', 'Boğaz Seyir Terası', 'sidewalk', 'circle', { x: 1010, z: 752, radius: 0 });
   out[out.length - 1].x = 1012; out[out.length - 1].z = -756; out[out.length - 1].radius = 12;
   // ---- the enlarged map: open ground first (cheap on phones): woods, parks, squares, lots
@@ -481,6 +481,7 @@ export function generateBuildings(ctx) {
   const { rng, nodes, edges, edgeGrid: grid, areas, landmarks, decks, warnings } = ctx;
   const buildings = [];
   const CELL = 32, hash = new Map();
+  const CLR = new Map();               // building → clear gap, kept after the final pass deletes b.clear (ctx.addBuilding)
   const stamp = new Int32Array(edges.length); let tick = 0;
   const corridor = (e) => e.width * 0.5 + e.sidewalk + (e.kind === 'expressway' ? 6 : 0.6);
   const reserved = areas.filter((a) => a.reserved);
@@ -500,7 +501,7 @@ export function generateBuildings(ctx) {
       for (let i = 0; i < list.length; i++) {
         const o = list[i];
         if (o === self) continue;
-        const gap = Math.min(clear, o.clear);
+        const gap = Math.min(clear, o.clear ?? CLR.get(o) ?? 2);
         if (obbOverlap(b.x, b.z, ux, uz, hx, hz, o.x, o.z, Math.cos(o.yaw), -Math.sin(o.yaw), o.w * 0.5, o.d * 0.5, gap)) return false;
       }
     }
@@ -640,10 +641,71 @@ export function generateBuildings(ctx) {
     b.d = round2(best); b.x = round2(x0 - fx * (best - d0) * 0.5); b.z = round2(z0 - fz * (best - d0) * 0.5);
     if (best > d0) { const r = Math.hypot(b.w, b.d) * 0.5; for (let gz = Math.floor((b.z - r) / CELL); gz <= Math.floor((b.z + r) / CELL); gz++) for (let gx = Math.floor((b.x - r) / CELL); gx <= Math.floor((b.x + r) / CELL); gx++) { const key = gx * 8192 + gz; let l = hash.get(key); if (!l) hash.set(key, (l = [])); if (!l.includes(b)) l.push(b); } }
   }
-  kept.forEach((b, i) => { b.id = i; b.district = districtAt(b.x, b.z).id; delete b.clear; delete b.authored; });
+  kept.forEach((b, i) => { b.id = i; b.district = districtAt(b.x, b.z).id; CLR.set(b, b.clear); delete b.clear; delete b.authored; });
+  // late additions (infillHome, after the POIs claimed their buildings): same collision rules as the frontage pass
+  ctx.addBuilding = (x, z, w, d, yaw, height, floors, style, roof) => {
+    const b = make(x, z, w, d, yaw, height, floors, style, roof, null);
+    if (!free(b, 2)) return null;
+    commit(b, 2); CLR.set(b, 2); delete b.clear;
+    b.id = kept.length; kept.push(b);
+    return b;
+  };
   return kept;
 }
 
+
+// ---------------------------------------------------------------------------------------------- home street
+
+/**
+ * Yasin's street (the game start) must not look empty: the budget-thinned Üsküdar frontages within HOME_R of the
+ * safehouse get a dense wall of 3–6 floor apartment blocks (eski_carsi district → mostly shops / cafés on the ground
+ * floor, buildingVariety GF_CENTRE) and a few low shop rows. Runs after resolvePois so no POI claims one of them and
+ * Yasin's door stays where it is. Uses generateBuildings' own collision test (ctx.addBuilding: roads + sidewalks,
+ * junction discs, reserved areas, landmarks, decks, shore, other buildings); additionally keeps every POI spot, the
+ * safehouse front and all (also non-reserved) areas clear. Deterministic (own rng fork). Returns the number added.
+ */
+const HOME_R = 190;
+export function infillHome({ ctx, edges, areas, pois, buildings, rng }) {
+  const add = ctx && ctx.addBuilding, home = pois.find((p) => p.name === 'safehouse');
+  if (!add || !home) return 0;
+  const hb = buildings.find((b) => b.poi === 'safehouse');
+  const spots = pois.filter((p) => Math.hypot(p.x - home.x, p.z - home.z) < HOME_R + 60).map((p) => ({ x: p.x, z: p.z, r: p.name === 'safehouse' ? 14 : 10 }));
+  if (hb) spots.push({ x: hb.x + Math.sin(hb.yaw) * (hb.d * 0.5 + 4), z: hb.z + Math.cos(hb.yaw) * (hb.d * 0.5 + 4), r: 8 });   // the front door + steps
+  const near = areas.filter((a) => Math.hypot(a.x - home.x, a.z - home.z) < HOME_R + 200);
+  const segD = (e) => { const t = segParam(home.x, home.z, e.ax, e.az, e.bx, e.bz); return Math.hypot(e.ax + (e.bx - e.ax) * t - home.x, e.az + (e.bz - e.az) * t - home.z); };
+  const roads = edges.filter((e) => e.kind !== 'expressway' && e.kind !== 'bridge' && !e.ring && e.name !== 'İskele Yolu' && !(e.ya > 0 || e.yb > 0) && segD(e) < HOME_R)
+    .sort((p, q) => segD(p) - segD(q) || p.id - q.id);
+  let n = 0;
+  for (const e of roads) {
+    const half = e.width * 0.5 + e.sidewalk;
+    for (const side of [1, -1]) {
+      const rx = -e.dirZ * side, rz = e.dirX * side;
+      let s = 4, tries = 0;
+      while (s < e.length - 8 && tries++ < 160) {
+        const shop = e.kind !== 'alley' && rng.chance(0.25);
+        const floors = shop ? 3 : rng.int(3, 6);
+        const w = shop ? rng.range(13, 18) : rng.range(14, 21), d = rng.range(11, 15), setback = rng.range(0.8, 1.8);
+        if (s + w > e.length - 3) break;
+        const off = half + setback + d * 0.5;
+        const cx = e.ax + e.dirX * (s + w * 0.5) + rx * off, cz = e.az + e.dirZ * (s + w * 0.5) + rz * off;
+        const rad = Math.hypot(w, d) * 0.5;
+        const r = { x: cx, z: cz, w, d, yaw: Math.atan2(-rx, -rz) };
+        let ok = Math.hypot(cx - home.x, cz - home.z) < HOME_R && districtAt(cx, cz).key === districtAt(home.x, home.z).key;
+        for (let i = 0; ok && i < spots.length; i++) if (Math.hypot(spots[i].x - cx, spots[i].z - cz) < spots[i].r + rad) ok = false;
+        for (let i = 0; ok && i < near.length; i++) {
+          const a = near[i];
+          if (a.shape === 'rect') ok = !obbOverlap(cx, cz, Math.cos(r.yaw), -Math.sin(r.yaw), w * 0.5, d * 0.5, a.x, a.z, Math.cos(a.yaw), -Math.sin(a.yaw), a.w * 0.5, a.d * 0.5, 2);
+          else if (a.shape === 'poly') ok = !polyHitsRect(a.points, r, 2);
+          else if (a.shape === 'circle') ok = !circleObbOverlap(a.x, a.z, a.radius + 2, cx, cz, Math.cos(r.yaw), -Math.sin(r.yaw), w * 0.5, d * 0.5);
+        }
+        const roof = rng.chance(0.7) ? 'flat' : 'hip';
+        if (ok && add(cx, cz, w, d, r.yaw, floors * (shop ? 3.4 : 3.1), floors, shop ? 'shop' : 'apartment', roof)) { n++; s += w + (rng.chance(0.6) ? 0.4 : rng.range(2, 5)); }
+        else s += 5;
+      }
+    }
+  }
+  return n;
+}
 
 // ---------------------------------------------------------------------------------------------- POIs
 
@@ -659,8 +721,13 @@ export function resolvePois(ctx) {
   const P = (name) => [bld(name).x, bld(name).z];
   const specs = [
     ['ferry_pier', 'Üsküdar İskelesi', 'start', ferry[0], ferry[1], 'lane', { road: 'İskele Yolu', reverse: true }],
-    ['garage', 'Rıza Usta Oto Tamir', 'garage', ...P('garage'), 'kerb', {}],
-    ['safehouse', 'Deniz\'in Evi', 'safehouse', 470, -70, 'kerb', { claim: 'apartment' }],
+    ['garage', 'Cemal Usta Oto Tamir', 'garage', ...P('garage'), 'kerb', {}],
+    ['safehouse', 'Yasin\'in Evi', 'safehouse', 470, -70, 'kerb', { claim: 'apartment' }],
+    // "Son Bir Şans" story places (plain kerb spots, no building claims)
+    ['galeri', 'Volkan Oto Galeri', 'gallery', -650, -470, 'kerb', {}],
+    ['cay_bahcesi', 'Mahalle Çay Bahçesi', 'cafe', 300, -60, 'kerb', {}],
+    ['serhat_kafe', 'Moda Kahvesi', 'cafe', 600, 500, 'kerb', {}],
+    ['eski_ev', 'Terk Edilmiş Ev', 'house', 120, -900, 'kerb', {}],
     ['hospital', 'Beşiktaş Devlet Hastanesi', 'hospital', ...P('hospital'), 'kerb', { road: 'Barbaros Bulvarı' }],
     ['hospital_2', 'Kadıköy Devlet Hastanesi', 'hospital', ...P('hospital_2'), 'kerb', {}],
     ['police_station', 'Emniyet Müdürlüğü', 'police', ...P('police_station'), 'kerb', {}],
@@ -673,7 +740,7 @@ export function resolvePois(ctx) {
     ['clothing_store_2', 'Bağdat Butik', 'clothes', 740, 680, 'kerb', { claim: 'shop' }],
     ['respray', 'Gökkuşağı Oto Boya', 'respray', ...P('respray'), 'kerb', {}],
     ['marina_workshop', 'Selin Tekne Atölyesi', 'workshop', ...P('marina_workshop'), 'kerb', { road: 'Marina Yolu' }],
-    ['baron_villa', 'Baron\'un Yalısı', 'villa', ...P('baron_villa'), 'kerb', { road: 'Beylerbeyi Caddesi' }],
+    ['baron_villa', 'Volkan\'ın Yalısı', 'villa', ...P('baron_villa'), 'kerb', { road: 'Beylerbeyi Caddesi' }],
     ['port_gate', 'Haydarpaşa Liman Kapısı', 'gate', 600, 304, 'kerb', { road: 'Liman Yolu' }],
     ['warehouse_13', '13 Numaralı Depo', 'warehouse', ...P('warehouse_13'), 'kerb', { road: 'Konteyner Yolu' }],
     ['container_yard', 'Konteyner Sahası', 'yard', 470, 380, 'kerb', { road: 'Konteyner Yolu' }],

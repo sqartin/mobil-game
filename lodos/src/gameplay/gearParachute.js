@@ -133,6 +133,7 @@ export function createParachute(game, H0) {
   const ctl = { x: 0, y: 0, flare: false };
   const pose = { name: 'freefall', dive: 0, turn: 0, flail: 0, steer: 0, flare: 0, swing: 0, deploy: 0 };
   let state = 'none', withChute = false, heading = 0, deployT = 0, flareT = 0, flareK = 0, steerS = 0, swing = 0, swingV = 0;
+  let stateT = 0, restT = 0;  // time in the current state; time the body has been held up by something (landing fallback)
   let canopy = null, canopyMat = null, lineMat = null, lines = null, canopyGroup = null, pack = null, packChar = null;
   let collapse = null;      // { t, vx, vz, y0, gy, water }
   let onLand = null;
@@ -205,9 +206,14 @@ export function createParachute(game, H0) {
         if (onLand) onLand('water', -v.y);
         return false;
       }
+      // landing fallback: the body has been resting on something (the solver zeroes the fall) although the ground ray
+      // missed it (a collider outside RAY.mask, a seam): count it as a touchdown instead of hovering in the motor
+      stateT += h;
+      restT = stateT > 0.8 && Math.abs(v.y) < 0.35 ? restT + h : 0;
+      const rested = restT > 0.15;
       if (state === 'fall') {
         const turn = clamp(ctl.x, -1, 1), dive = clamp(ctl.y, 0, 1), brake = clamp(-ctl.y, 0, 1);
-        heading += turn * 1.45 * h;
+        heading -= turn * 1.45 * h;          // yaw = atan2(x, z): + yaw turns LEFT, so + turn (right) lowers it
         const vt = 46 + 26 * dive - 7 * brake;
         let vy = v.y;
         if (vy < 0) vy += -GRAVITY * (1 - (vy * vy) / (vt * vt)) * h; else vy -= GRAVITY * h;
@@ -219,7 +225,7 @@ export function createParachute(game, H0) {
         v.x += dvx; v.z += dvz;
         // the ground is right there: no parachute (or too late) → let go, the ordinary landing decides (crash)
         const gap = groundGap(b, 2 + Math.max(0, -vy) * h * 3);
-        if (gap < Math.max(0.8, -vy * h * 2.5)) {
+        if (rested || gap < Math.max(0.8, -vy * h * 2.5)) {
           v.y = Math.max(vy, -30);
           state = 'none'; endMotor(ch);
           if (onLand) onLand('crash', -vy);
@@ -237,7 +243,7 @@ export function createParachute(game, H0) {
       flareT = flaring ? flareT + h : 0;
       flareK += ((flaring ? 1 : 0) - flareK) * Math.min(1, h * 3.5);
       steerS += (steer - steerS) * Math.min(1, h * 4);
-      heading += steerS * 0.95 * h * dep;
+      heading -= steerS * 0.95 * h * dep;   // + steer = right = − yaw
       const stall = flareT > 2.4 ? 1 : 0;
       const fwd = (8.5 + 3 * acc - 5 * flareK) * (stall ? 0.4 : 1);
       const sink = 4.7 + 2 * acc + 2.4 * Math.abs(steerS) - 2.9 * flareK + 5.5 * stall;
@@ -253,7 +259,7 @@ export function createParachute(game, H0) {
       vy += clamp(-sink - vy, -lim, lim);
       // touchdown
       const gap = groundGap(b, 1.5 + Math.max(0, -vy) * h * 2);
-      if (gap <= 0.1 + Math.max(0, -vy) * h) {
+      if (rested || gap <= 0.1 + Math.max(0, -vy) * h) {
         const impact = Math.max(0, -vy);
         v.y = 0; v.x *= 0.35; v.z *= 0.35;
         ch.resetFall();
@@ -278,7 +284,7 @@ export function createParachute(game, H0) {
     swingV += ((target - swing) * 9 - swingV * 2.6) * dt; swing += swingV * dt;
     pose.swing = swing;
     harness.set(ch.position.x, ch.position.y + 1.42, ch.position.z);
-    const bank = -steerS * 0.42 * dep, pitch = -0.12 + swing * 0.5;
+    const bank = steerS * 0.42 * dep, pitch = -0.12 + swing * 0.5;
     _e.set(pitch, heading, bank); _q.setFromEuler(_e);
     canopyGroup.quaternion.copy(_q);
     const s = 0.12 + 0.88 * e;
@@ -326,7 +332,7 @@ export function createParachute(game, H0) {
 
     startFall(ch, chute) {
       if (!ch || !ch.body) return false;
-      state = 'fall'; withChute = !!chute; heading = num(ch.yaw); deployT = 0; flareT = 0; flareK = 0; steerS = 0;
+      state = 'fall'; stateT = 0; restT = 0; withChute = !!chute; heading = num(ch.yaw); deployT = 0; flareT = 0; flareK = 0; steerS = 0;
       pose.name = 'freefall'; pose.flail = chute ? 0 : 1; pose.dive = 0; pose.turn = 0;
       ch.gearMotor = motor; ch.gearPose = pose;
       return true;
@@ -335,7 +341,7 @@ export function createParachute(game, H0) {
       if (state !== 'fall' || !withChute) return false;
       ensureCanopy();
       if (collapse) { collapse = null; }
-      state = 'open'; deployT = 0; flareT = 0; flareK = 0; steerS = 0; swing = 0.4; swingV = 0;
+      state = 'open'; stateT = 0; restT = 0; deployT = 0; flareT = 0; flareK = 0; steerS = 0; swing = 0.4; swingV = 0;
       canopyMat.opacity = 1; canopyMat.transparent = false; canopyMat.depthWrite = true; canopyMat.needsUpdate = true;
       canopyGroup.visible = true;
       pose.name = 'chute'; pose.deploy = 0; pose.steer = 0; pose.flare = 0;

@@ -123,6 +123,20 @@ export function createVehicleControl(game, player, state) {
         if (score < best) { best = score; candidate = v; }
         continue;
       }
+      if (v.isAircraft) {
+        // aircraft: offered from anywhere around the airframe footprint (nose, wing tips, tail) while parked on the wheels.
+        // The doors sit under / just ahead of the wing, far inside the span, so the car door-distance test and walk-to-door
+        // (which steers around a body as wide as def.width = the span) never reach them: the player boards directly.
+        if (!v.onGround || v.sinking || Math.abs(num(v.speed)) > 4) continue;
+        const ax = v.position.x - p.x, az = v.position.z - p.z, hd = num(v.heading, num(v.yaw)), sx = Math.sin(hd), sz = Math.cos(hd);
+        const along = ax * sx + az * sz, across = ax * sz - az * sx;
+        const ea = Math.max(0, Math.abs(along) - num(v.def && v.def.length, 8) / 2), ec = Math.max(0, Math.abs(across) - num(v.def && (v.def.span || v.def.width), 8) / 2);
+        const d = Math.hypot(ea, ec);
+        if (d > 2.6 || Math.abs(v.position.y - p.y) > 3.5) continue;
+        const score = d - 1.4 * ((ax * fx + az * fz) / (Math.hypot(ax, az) || 1));
+        if (score < best) { best = score; candidate = v; }
+        continue;
+      }
       const dx = v.position.x - p.x, dz = v.position.z - p.z, reach = ENTER_RANGE + num(v.def && v.def.length, 4.5) * 0.5 + 1.5;
       if (dx * dx + dz * dz > reach * reach || Math.abs(v.position.y - p.y) > 2.5) continue;
       if (Math.abs(num(v.speed)) > 6) continue;
@@ -136,6 +150,7 @@ export function createVehicleControl(game, player, state) {
   }
 
   // ------------------------------------------------------------------ entering
+  let enterGuard = 0;
   function mount(v) {
     const ch = state.character;
     if (lastVehicle && lastVehicle !== v) trySet(lastVehicle, 'isPlayerVehicle', false);
@@ -154,6 +169,7 @@ export function createVehicleControl(game, player, state) {
     if (v.mode && v.mode !== 'physics' && typeof v.setMode === 'function') v.setMode('physics');
     trySet(v, 'engineOn', true);
     reverse = false; holdT = 0; hornOn = false;
+    enterGuard = 0.35;                    // the press that seated us must not also read as 'exit' (instant boarding)
     seq.phase = 'none'; seq.vehicle = null; seq.jack = null;
     candidate = null;
     setPrompt(null); setHint(v.isAircraft ? null : TXT_EXIT);
@@ -191,6 +207,15 @@ export function createVehicleControl(game, player, state) {
     const ch = state.character;
     if (!ch) return false;
     if (v.isBoat) { seq.side = 'left'; return seat(v, v.driver && v.driver !== ch ? v.driver : null); }   // step / climb aboard
+    if (v.isAircraft) {
+      // climb into the cockpit at once (see scanList): the nearer door only picks the side for the door sound
+      door(v, 'left', _door); door(v, 'right', _door2);
+      const p = ch.position;
+      seq.side = Math.hypot(_door2.x - p.x, _door2.z - p.z) < Math.hypot(_door.x - p.x, _door.z - p.z) ? 'right' : 'left';
+      door(v, seq.side, _door);
+      game.audio.play('door_open', doorSound);
+      return seat(v, v.driver && v.driver !== ch ? v.driver : null);
+    }
     seq.vehicle = v; seq.t = 0; seq.phase = 'walk';
     seq.jack = v.driver && v.driver !== ch ? v.driver : null;
     seq.side = 'left';
@@ -220,14 +245,32 @@ export function createVehicleControl(game, player, state) {
       const inp = game.input;
       const push = Math.hypot(num(inp.moveX), num(inp.moveY));
       if (d > 9 || Math.abs(num(v.speed)) > 7 || (push > 0.6 && seq.t > 0.35)) { abort(); return; }   // car left, or the player changed their mind
-      if (d < 0.5 || seq.t > WALK_TIMEOUT) {
+      if (d < 0.5 || seq.t > WALK_TIMEOUT + 1.5) {
+        if (d >= 1.6) { abort(); return; }         // still blocked (wall, other car): give up instead of snapping through it
         if (d >= 0.5) ch.teleport(_door.x, num(_door.y, p.y), _door.z, yawIn);
         ch.move(0, 0, 0); ch.face(yawIn);
         seq.phase = 'door'; seq.t = 0;
         game.audio.play('door_open', doorSound);
       } else {
+        // door on the far side of the car (carjacking from the passenger side): go round the bumper, not through the body
+        const vy = num(v.yaw), fx = Math.sin(vy), fz = Math.cos(vy);
+        const rx = p.x - v.position.x, rz = p.z - v.position.z;
+        const lat = rx * fz - rz * fx, doorLat = (_door.x - v.position.x) * fz - (_door.z - v.position.z) * fx;
+        let tx = _door.x, tz = _door.z;
+        const bw = num(v.def && v.def.width, 1.9) * 0.5;
+        if (!(lat * doorLat > 0 && Math.abs(lat) > bw + 0.3)) {
+          // not yet clear on the door's side: go round the nearer bumper — out to the corner on our side while still
+          // alongside the body, then to the corner on the door side — never straight through the car
+          const lon = rx * fx + rz * fz, sgn = lon < 0 ? -1 : 1;
+          const hl = num(v.def && v.def.length, 4.5) * 0.5 + 0.7, hw = bw + 0.7;
+          const own = Math.sign(lat) || Math.sign(doorLat);
+          const cl = (Math.abs(lon) < hl - 0.3 && lat * doorLat < 0 ? own : Math.sign(doorLat)) * hw;
+          tx = v.position.x + fx * hl * sgn + fz * cl; tz = v.position.z + fz * hl * sgn - fx * cl;
+          if (Math.hypot(tx - p.x, tz - p.z) < 0.5) { tx = _door.x; tz = _door.z; }    // at the corner: on to the door
+        }
+        const wx = tx - p.x, wz = tz - p.z, wd = Math.hypot(wx, wz) || 1;
         ch.face(null);
-        ch.move(dx / d, dz / d, d < 1.3 ? Math.max(WALK * 1.5, 2.4) : RUN);
+        ch.move(wx / wd, wz / wd, d < 1.3 ? Math.max(WALK * 1.5, 2.4) : RUN);
       }
     } else if (seq.phase === 'door') {
       ch.move(0, 0, 0); ch.face(yawIn);
@@ -318,7 +361,7 @@ export function createVehicleControl(game, player, state) {
     }
     if (inp.pressed('camera')) game.cameraRig.cycleView();
     game.cameraRig.lookBack = !!inp.down('lookBack');
-    if (inp.pressed('interact')) api.exit();
+    if (inp.pressed('interact') && enterGuard <= 0) api.exit();
   }
 
   // ------------------------------------------------------------------ public
@@ -346,6 +389,7 @@ export function createVehicleControl(game, player, state) {
     },
 
     updateDrive(dt, control) {
+      enterGuard -= dt;
       const v = state.vehicle, c = v && v.controls;
       if (!c) return;
       if (v.isAircraft) { updateAir(v, dt, control); return; }
@@ -385,7 +429,7 @@ export function createVehicleControl(game, player, state) {
       }
       if (inp.pressed('camera')) game.cameraRig.cycleView();
       game.cameraRig.lookBack = !!inp.down('lookBack');
-      if (inp.pressed('interact')) api.exit();
+      if (inp.pressed('interact') && enterGuard <= 0) api.exit();
     },
 
     enter(v, opts) {

@@ -538,7 +538,7 @@ function buildGeometry(look) {
 }
 
 // ------------------------------------------------------------------------------------------------ looks
-export const PRESETS = Object.freeze(['player', 'riza', 'selin', 'baron', 'komiser', 'cop', 'swat', 'soldier', 'gang_a', 'gang_b', 'worker', 'tourist', 'civilian']);
+export const PRESETS = Object.freeze(['player', 'anne', 'mert', 'serhat', 'kardes', 'volkan', 'cemal', 'doktor', 'mahalle', 'riza', 'selin', 'baron', 'komiser', 'cop', 'swat', 'soldier', 'gang_a', 'gang_b', 'worker', 'tourist', 'civilian']);
 
 const SKIN = [0xf0c8a4, 0xe6b68c, 0xd9a273, 0xc68e5e, 0xb07a4d, 0x94633c, 0xf4d3b6];
 const HAIR = [0x17120e, 0x241a12, 0x3a2717, 0x4d321c, 0x6b4526, 0x2a2a2c, 0x8a5a2b, 0xb08a4e];
@@ -554,7 +554,7 @@ const base = (o) => ({
 });
 
 const FIXED = {
-  // Deniz Karaca: denim jacket over a white tee, dark jeans, short dark hair
+  // Yasin: denim jacket over a white tee, dark jeans, short dark hair
   player: () => base({ top: 'jacket', topColor: 0x3f6a94, accent: 0xf4f1ea, bottomColor: 0x1c2533, shoeColor: 0xe9e6df, hair: 'short', hairColor: 0x17110d, skin: 0xd9a273, scale: 1.0 }),
   // Rıza Usta: sixties, grey moustache, flat cap, blue overalls over a checked shirt
   riza: () => base({ age: 'old', build: 'heavy', stoop: 0.5, top: 'overalls', topColor: 0xb9a58a, bottomColor: 0x2c5d9b, shoeColor: 0x2e2620, hair: 'balding', hairColor: 0xa9aaab, moustache: true, hat: 'flatcap', extra: 0x5c5346, skin: 0xcf9869, scale: 0.97 }),
@@ -564,6 +564,23 @@ const FIXED = {
   baron: () => base({ age: 'old', build: 'heavy', top: 'suit', topColor: 0xf1ece0, accent: 0x243447, bottomColor: 0xece6d8, shoeColor: 0x6a4428, hair: 'slick', hairColor: 0xc9cbcc, glasses: true, skin: 0xc98f62, scale: 1.02 }),
   // Komiser Aydan Tekin: forties, beige trench coat
   komiser: () => base({ sex: 'f', build: 'average', top: 'trench', topColor: 0xc9b089, accent: 0x2b3a4e, bottomColor: 0x25282e, shoeColor: 0x1a1a1c, hair: 'bun', hairColor: 0x3a2618, skin: 0xe0ac7e, scale: 0.975 }),
+  // ---- "Son Bir Şans" cast
+  // Yasin'in annesi: fifties, long dark cardigan, grey-streaked bun
+  anne: () => base({ sex: 'f', age: 'old', build: 'average', stoop: 0.15, top: 'long', topColor: 0x5a4a5e, bottom: 'skirt', bottomColor: 0x2b2a33, shoeColor: 0x1d1a18, hair: 'bun', hairColor: 0x6b6460, skin: 0xd9a57a, scale: 0.95 }),
+  // Mert: twenties, teal track jacket
+  mert: () => base({ build: 'slim', top: 'track', bottom: 'pants', topColor: 0x138a86, accent: 0xf2f2f2, bottomColor: 0x1e2229, shoeColor: 0xf0f0ee, hair: 'short', hairColor: 0x1a120c, skin: 0xd8a070 }),
+  // Serhat: thirties, black leather jacket, slicked hair
+  serhat: () => base({ build: 'heavy', top: 'jacket', topColor: 0x18181b, accent: 0x8a1c22, bottomColor: 0x22252b, shoeColor: 0x121212, hair: 'slick', hairColor: 0x0f0b08, skin: 0xc98e62, moustache: true, scale: 1.03 }),
+  // Serhat'in kardeşi: young, tracksuit
+  kardes: () => base({ age: 'young', build: 'slim', top: 'track', bottom: 'track', topColor: 0x15161a, bottomColor: 0x15161a, accent: 0xd3232e, shoeColor: 0xf0f0ee, hair: 'short', hairColor: 0x120d09 }),
+  // Volkan: late thirties, dark navy suit, clean
+  volkan: () => base({ build: 'average', top: 'suit', topColor: 0x1d2a44, accent: 0xf4f4f2, bottomColor: 0x1d2a44, shoeColor: 0x2a1c12, hair: 'slick', hairColor: 0x1b1410, skin: 0xd6a074, scale: 1.02 }),
+  // Cemal Usta: fifties, grey moustache, work overalls
+  cemal: () => base({ age: 'old', build: 'heavy', stoop: 0.3, top: 'overalls', topColor: 0x3a5f8f, bottomColor: 0x2c4d7b, shoeColor: 0x2e2620, hair: 'balding', hairColor: 0x8e8f90, moustache: true, skin: 0xcf9a6c }),
+  // mahalle gençleri (Bölüm 1): black tracksuits (avatar m10k)
+  mahalle: () => base({ age: 'young', build: 'slim', top: 'track', bottom: 'track', topColor: 0x141416, bottomColor: 0x141416, accent: 0xe8e8e8, shoeColor: 0xf0f0ee, hair: 'short', hairColor: 0x0f0b08 }),
+  // Doktor: white coat
+  doktor: () => base({ sex: 'f', build: 'slim', top: 'long', topColor: 0xf7f9f9, bottomColor: 0xeef2f2, shoeColor: 0xffffff, hair: 'ponytail', hairColor: 0x2a1a10, skin: 0xe2b189 }),
   worker: (r) => base({ build: r.pick(['average', 'heavy', 'average']), top: 'vest', topColor: r.pick([0x3d5a80, 0x6b6f76, 0x7a4a3a]), accent: r.pick([0xff7a1a, 0xe8e21a]), extra: 0xe9edf0, bottomColor: r.pick([0x39424e, 0x2a3442, 0x5d5448]), shoeColor: 0x4a3524, hat: 'hardhat', hair: 'short', hairColor: r.pick(HAIR), moustache: r.chance(0.4), skin: r.pick(SKIN), scale: r.range(0.96, 1.04), hatColor: r.pick([0xf2c230, 0xf4f4f0, 0xf08a1c]) }),
   tourist: (r) => {
     const f = r.chance(0.5);

@@ -1,7 +1,7 @@
 // dating — girlfriends / boyfriend and dates, San Andreas style. Registered system 'dating' (after the activities).
 //   Partners (gameplay/datingData.js: Aylin · Moda kafesi, Dr. Elif · Kadıköy hastanesi, Av. Zeynep · Dolmabahçe
 //   sahafları, Kerem · Üsküdar iskelesi) wait in front of "their" building (heart badge on the map once met; spawned
-//   as invulnerable NPCs with distinct Rocketbox avatars when Deniz is within ~140 m). Walk up: "Tanış" (first time,
+//   as invulnerable NPCs with distinct Rocketbox avatars when Yasin is within ~140 m). Walk up: "Tanış" (first time,
 //   a short dialogue) then "Randevuya çık". She / he picks a plan by personality:
 //     yemek / kahve  drive to the date lokanta (venue, Moda) → walk in together → "Masaya geç": both sit, table camera,
 //                    choose a dish / drink (her favourite counts), pay;
@@ -328,7 +328,7 @@ export function createDating(game) {
     const d = date;
     if (!d || !d.drive || !e) return;
     const pl = P();
-    if (pl && pl.vehicle && e.vehicle === pl.vehicle && num(e.speed) > 3) { d.drive.crashes++; d.drive.fun = Math.max(0, d.drive.fun - 0.18); say(d.p.def.name, d.drive.crashes > 1 ? 'Deniz! Bir daha çarparsan inerim!' : 'Ay! Dikkat et!', 2); }
+    if (pl && pl.vehicle && e.vehicle === pl.vehicle && num(e.speed) > 3) { d.drive.crashes++; d.drive.fun = Math.max(0, d.drive.fun - 0.18); say(d.p.def.name, d.drive.crashes > 1 ? 'Yasin! Bir daha çarparsan inerim!' : 'Ay! Dikkat et!', 2); }
   }
   function updateDrive(dt) {
     const d = date, pl = P(), dr = d.drive, v = pl.vehicle;

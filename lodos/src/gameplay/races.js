@@ -23,7 +23,8 @@ export const RACE_DEFS = [
   { id: 'avrupa_sprint', title: 'Avrupa Yakası Sprinti', kind: 'car', vehicle: 'muscle', loop: false, laps: 1, prize: 1500,
     route: [[-249, -113], [-600, -216], [-884, -700]], rivals: ['sedan', 'muscle', 'hatch', 'sport'], skill: [0.58, 0.7] },
   { id: 'uskudar_moto', title: 'Üsküdar Motor Kupası', kind: 'bike', vehicle: 'kartal', loop: true, laps: 2, prize: 2000,
-    route: [[461, -70], [700, -300], [800, -60], [600, 100]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.6, 0.72] },
+    // (starts at the far corner of the loop: the grid used to stand 9 m from Yasin's front door, where the story begins)
+    route: [[700, -300], [800, -60], [600, 100], [461, -70]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.6, 0.72] },
   { id: 'sahil_moto', title: 'Sahil Yolu Motor Sprinti', kind: 'bike', vehicle: 'kartal', loop: false, laps: 1, prize: 1400,
     route: [[437, 615], [1003, -733]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.58, 0.7] },
   { id: 'bogaz_surat', title: 'Boğaz Sürat Kupası', kind: 'boat', vehicle: 'lodos23', loop: true, laps: 2, prize: 2200,
@@ -127,6 +128,7 @@ export function createRaces(game) {
       const c = safe(() => course(r.id));
       if (!c) continue;
       r.start = c.trigger;
+      r.flag = { x: c.flag.x, z: c.flag.z };   // the roadside flag: on a wide road it stands > START_R from the lane trigger
       if (flags) flags.add(c.flag.x, c.flag.z, c.flag.yaw + Math.PI / 2, r.kind === 'boat' ? Math.max(0, groundY(game, c.flag.x, c.flag.z)) : undefined);
       if (u && u.blips) { const b = u.blips.add({ target: { x: c.trigger.x, z: c.trigger.z }, type: 'mission', label: 'Yarış: ' + r.title, tag: 'race-start' }); if (b) { b.badge = 'race'; blips.push(b); } }
     }
@@ -219,25 +221,43 @@ export function createRaces(game) {
       ev.on('flow:continued', load),
     ];
   }
-  let tick = 0;
+  let tick = 0, abortAsk = null;
   function update(dt) {
     if (!placed) { tick -= dt; if (tick <= 0) { tick = 2; safe(place); } }
     const p = game.player, eu = eui();
     if (!eu || !p || !p.position) return;
     near = null;
-    if (!current && game.mode === 'play' && !(real(game.missions) && game.missions.active) && !(real(game.stadium) && game.stadium.active)) {
+    // a running story / side mission blocks entry, but the plate still shows (with the reason) so the flag never looks dead
+    const busy = (real(game.missions) && game.missions.active) || (real(game.stadium) && game.stadium.active);
+    if (!current && game.mode === 'play') {
+      const px = p.position.x, pz = p.position.z;
       for (const r of list) {
         if (!r.start) continue;
-        if (Math.hypot(p.position.x - r.start.x, p.position.z - r.start.z) < START_R && Math.abs(num(p.vehicle && p.vehicle.speed)) < 5) { near = r; break; }
+        const d = Math.min(Math.hypot(px - r.start.x, pz - r.start.z), r.flag ? Math.hypot(px - r.flag.x, pz - r.flag.z) : Infinity);
+        if (d < START_R && Math.abs(num(p.vehicle && p.vehicle.speed)) < 5) { near = r; break; }
       }
     }
-    if (near === shownNear) { if (flags) flags.setVisible(!current); return; }
-    shownNear = near;
-    if (near) {
+    const nearKey = near ? near.id + (busy ? ':busy' : '') : null;
+    if (nearKey === shownNear) { if (flags) flags.setVisible(!current); return; }
+    shownNear = nearKey;
+    const say = (t) => { const u = U(); if (u) u.notify(t, { seconds: 3.5 }); };
+    if (near && busy) {
+      // first press explains, a second press within 5 s drops the running mission and enters the race
+      const r = near;
+      eu.claim('races', { text: r.title, sub: 'Görev sürüyor · yarış için 2 kez bas', icon: 'flag', prio: 3, onPress: () => {
+        const now = Date.now() / 1000;
+        if (real(game.stadium) && game.stadium.active) { say('Stadyum etkinliği sürerken yarışa girilmez.'); return; }
+        if (real(game.wanted) && num(game.wanted.level) > 0) { say('Peşinde polis varken yarış olmaz.'); return; }
+        if (!(abortAsk && abortAsk.id === r.id && now - abortAsk.t < 5)) { abortAsk = { id: r.id, t: now }; say('Bir görev sürüyor. Tekrar basarsan görev iptal olur ve yarış başlar.'); return; }
+        abortAsk = null;
+        safe(() => game.missions.abort());
+        if (!start(r.id)) say('Yarış şu an başlatılamadı. Biraz sonra tekrar dene.');
+      } });
+    } else if (near) {
       const r = near, kindTxt = r.kind === 'boat' ? 'Tekne' : r.kind === 'bike' ? 'Motor' : 'Araba';
       eu.claim('races', { text: r.title, sub: `${kindTxt} yarışı · ödül ${lira(r.prize)}${r.best ? ' · rekor ' + fmtTime(r.best) : ''}`, icon: 'flag', prio: 3, onPress: () => {
-        if (real(game.wanted) && num(game.wanted.level) > 0) { const u = U(); if (u) u.notify('Peşinde polis varken yarış olmaz.', { seconds: 3 }); return; }
-        start(r.id);
+        if (real(game.wanted) && num(game.wanted.level) > 0) { say('Peşinde polis varken yarış olmaz.'); return; }
+        if (!start(r.id)) say('Yarış şu an başlatılamadı. Biraz sonra tekrar dene.');
       } });
     } else eu.release('races');
     if (flags) flags.setVisible(!current);

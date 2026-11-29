@@ -142,7 +142,10 @@ export class Game {
     // antialias is fixed at context creation; no preset uses the default framebuffer's MSAA (the composer tiers
     // resolve their own), so the context is created before the preset is known (the GPU string feeds detection)
     const r = new THREE.WebGLRenderer({
-      canvas: this.canvas, antialias: false, alpha: false, stencil: false, depth: true,
+      // phones start on the potato / low presets, which draw straight to the canvas with no post AA at a low internal
+      // resolution: there the context's own MSAA (cheap on tile-based mobile GPUs) is the only thing between the player
+      // and stair-stepped roof lines. The composer tiers (medium+) resolve their own and are unaffected.
+      canvas: this.canvas, antialias: !!this.isMobile, alpha: false, stencil: false, depth: true,
       powerPreference: 'high-performance', preserveDrawingBuffer: false,
     });
     r.outputColorSpace = THREE.SRGBColorSpace;

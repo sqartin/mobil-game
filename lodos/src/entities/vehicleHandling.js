@@ -26,6 +26,9 @@ export const TYRE_A = 0.6;
 export const TYRE_B = 1.4;
 export const TYRE_FALL = 0.5;
 
+/** Global handling tightening (see buildHandling). */
+const GRIP_BOOST = 1.18, SLIDE_KEEP = 0.07, BRAKE_BOOST = 1.35;
+
 /** World surfaces (ARCHITECTURE "world.surfaceAt"). drag multiplies rolling resistance; wet = share of the wet-road grip loss. */
 export const SURFACES = Object.freeze([
   Object.freeze({ name: 'asphalt', grip: 1.0, drag: 1, loose: false, wet: 1 }),
@@ -240,6 +243,11 @@ function buildHandling(def) {
     }
   }
   handlingSolveLog[solveKey] = [power, drag];
+  // arcade tightening (player feedback: brakes too soft, every vehicle slides too much): applied after the power
+  // solve so the solved table keys stay valid. More lateral grip, more grip kept in a slide, stronger yaw assists.
+  tyre.muLat *= GRIP_BOOST;
+  tyre.slide = Math.min(0.96, tyre.slide + SLIDE_KEEP);
+  tyre.brakeGrip = 1.35;                                     // extra longitudinal grip while the brake pedal is down
   const drive = {
     type: def.drive,
     share: def.drive === 'fwd' ? [0.5, 0.5, 0, 0] : def.drive === 'rwd' ? [0, 0, 0.5, 0.5]
@@ -250,16 +258,16 @@ function buildHandling(def) {
   };
 
   // --- brakes / aero / steering / assists ---------------------------------------------------------------
-  const brake = { force: m * Math.min(1.35 * muLat * tyre.longRatio * g, c.decel), bias: c.bias };
+  const brake = { force: m * Math.min(1.6 * tyre.muLat * tyre.longRatio * g, c.decel * BRAKE_BOOST), bias: c.bias };
   const aero = { drag, down: c.down * m * g / (70 * 70) };
   const steer = {
     lock: c.lock * DEG, rateIn: c.steerIn, rateOut: c.steerOut, angRate: 4.5,
-    aRef: muLat * g * 1.05,                                  // lateral acceleration the speed-sensitive lock aims for
+    aRef: tyre.muLat * g * 1.05,                                  // lateral acceleration the speed-sensitive lock aims for
     allow: c.allow * c.peak * DEG,
     counter: c.counter, counterDead: 3.5 * DEG, counterMax: 26 * DEG,
   };
   const assist = {
-    yawDamp: c.yawDamp, spinGuard: c.spinGuard, guardAt: c.guardAt, hiStab: c.hiStab,
+    yawDamp: c.yawDamp * 1.5, spinGuard: c.spinGuard * 1.3, guardAt: c.guardAt * 0.8, hiStab: c.hiStab * 1.2,
     rollC: c.rollC, pitchC: c.pitchC, air: c.air, hbTurn: c.hbTurn,
   };
 

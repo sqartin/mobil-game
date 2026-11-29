@@ -97,6 +97,7 @@ export function createGear(game) {
   }
 
   para.onLand = (kind, impact) => {
+    wind(false);                                           // the freefall air rush ends with the landing (fades out)
     evLand.kind = kind; evLand.impact = impact;
     game.events.emit('gear:landed', evLand);
     if (kind === 'ground') play('land', { volume: 0.8 });
@@ -360,7 +361,7 @@ export function createGear(game) {
     camProxy.velocity.copy(ch.velocity);
     camProxy.yaw = para.heading;
     camProxy.def.length = open ? 3.2 : 0;
-    _e.set(open ? -0.36 : 0.5 + 0.25 * clamp(para.ctl.y, 0, 1), para.heading, open ? para.pose.steer * 0.35 : -para.pose.turn * 0.3);
+    _e.set(open ? -0.36 : 0.5 + 0.25 * clamp(para.ctl.y, 0, 1), para.heading, open ? para.pose.steer * 0.35 : para.pose.turn * 0.3);
     camProxy.quat.setFromEuler(_e);
     if (!camOn || cam.target !== camProxy) { camOn = true; cam.follow(camProxy, 'aircraft', { blend: 0.5 }); }
   }
@@ -471,17 +472,18 @@ export function createGear(game) {
       offs.push(
         e.on('player:wasted', () => {
           const ch = char();
-          para.cancel(ch); if (jet.equipped) equipJet(false);
+          para.cancel(ch); wind(false); if (jet.equipped) equipJet(false);
           hasChute = false; save();
           if (ch) para.setPack(ch, false);
         }),
-        e.on('player:spawned', () => { const ch = char(); para.cancel(ch); if (ch) para.setPack(ch, hasChute && !jet.equipped); }),
+        e.on('player:spawned', () => { const ch = char(); para.cancel(ch); wind(false); if (ch) para.setPack(ch, hasChute && !jet.equipped); }),
         e.on('player:character', () => { const ch = char(); if (ch) { para.setPack(ch, hasChute && !jet.equipped); if (jet.equipped) jet.equip(ch); } }),
         e.on('player:enterVehicle', (ev2) => {
           const ch = char();
           const rd = real(game.audio) ? game.audio.radio : null;     // bicycles have no radio (the radio follows this event itself)
           if (ev2 && ev2.vehicle && ev2.vehicle.def && ev2.vehicle.def.pedal && rd && typeof rd.setActive === 'function') rd.setActive(false);
           if (para.state !== 'none') para.cancel(ch);
+          wind(false);
           if (jet.equipped) dropJet(TXT.jetLost);
           if (ch) para.setPack(ch, false);
         }),
@@ -525,6 +527,9 @@ export function createGear(game) {
         if (para.state === 'none' && !jet.equipped && !ch.swimming && !ch.climbing && ch.state === 'fall' && ch.body && num(ch.velocity.y) < FALL_VY) {
           if (altitude === altitude && altitude > FALL_AGL) startFall(ch);
         }
+        // knocked into a ragdoll under the canopy (car / blast hit): the chute collapses instead of floating above a
+        // body that falls without drag
+        if (para.state !== 'none' && ch.state === 'ragdoll') para.cancel(ch);
         if (para.state !== 'none') {
           para.ctl.x = play_ ? clamp(num(inp.moveX), -1, 1) : 0;
           para.ctl.y = play_ ? clamp(num(inp.moveY), -1, 1) : 0;
@@ -559,7 +564,7 @@ export function createGear(game) {
         ui.setHint(game.mode === 'play' ? hint : null);
         ui.frame();
       }
-      wind(para.state === 'fall' && !!ch, ch ? ch.velocity.length() : 0);
+      wind(para.state === 'fall' && !!ch && game.mode === 'play', ch ? ch.velocity.length() : 0);
       updateCamera(p && !p.inVehicle && ch && ch.alive !== false ? ch : null);
       if (inited) updateSpots(dt);
     },

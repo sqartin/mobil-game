@@ -11,27 +11,30 @@
 //   textWidth(ctx, font, size, text) → cached measureText width (per font size), allocation-free on a hit
 export const BADGE = 64;
 
+// Palette: colour carries meaning, the glyph carries the kind. Brass = the story, green = home, red = hospital,
+// blue = the law; every shop / leisure / transport place is the same slate disc (a dozen hues made the map a
+// confetti of icons nobody could read).
 export const PLACE = {
   mission: { color: '#d08910', label: 'Görev başlangıcı', prio: 100 },
   safehouse: { color: '#2f9e58', label: 'Güvenli ev', prio: 90 },
   hospital: { color: '#d93a40', label: 'Hastane', prio: 85 },
   police: { color: '#2f6fe0', label: 'Emniyet', prio: 80 },
-  gun: { color: '#8c3b2a', label: 'Silahçı', prio: 75 },
-  garage: { color: '#a8741a', label: 'Tamirhane', prio: 70 },
-  respray: { color: '#cf3f97', label: 'Oto boya', prio: 65 },
-  food: { color: '#e8702a', label: 'Burgerci', prio: 60 },
-  clothes: { color: '#8a5ad8', label: 'Kıyafetçi', prio: 55 },
-  gym: { color: '#c2412d', label: 'Spor salonu', prio: 52 },
-  casino: { color: '#a8801c', label: 'Kumarhane', prio: 51 },
-  barber: { color: '#2a7fb0', label: 'Berber', prio: 49 },
-  tattoo: { color: '#7a3fc8', label: 'Dövmeci', prio: 48 },
-  date: { color: '#d6457a', label: 'Randevu', prio: 47 },
-  race: { color: '#23272e', label: 'Yarış', prio: 50 },
-  ferry: { color: '#2b5a96', label: 'Vapur iskelesi', prio: 45 },
-  marina: { color: '#138a8a', label: 'Marina', prio: 42 },
-  airport: { color: '#5d6f8c', label: 'Havalimanı', prio: 40 },
-  military: { color: '#55682f', label: 'Askeri üs', prio: 38 },
-  viewpoint: { color: '#9a5a2c', label: 'Seyir terası', prio: 30 },
+  gun: { color: '#2b323b', label: 'Silahçı', prio: 75 },
+  garage: { color: '#2b323b', label: 'Tamirhane', prio: 70 },
+  respray: { color: '#2b323b', label: 'Oto boya', prio: 65 },
+  food: { color: '#2b323b', label: 'Burgerci', prio: 60 },
+  clothes: { color: '#2b323b', label: 'Kıyafetçi', prio: 55 },
+  gym: { color: '#2b323b', label: 'Spor salonu', prio: 52 },
+  casino: { color: '#2b323b', label: 'Kumarhane', prio: 51 },
+  barber: { color: '#2b323b', label: 'Berber', prio: 49 },
+  tattoo: { color: '#2b323b', label: 'Dövmeci', prio: 48 },
+  date: { color: '#2b323b', label: 'Randevu', prio: 47 },
+  race: { color: '#2b323b', label: 'Yarış', prio: 50 },
+  ferry: { color: '#2b323b', label: 'Vapur iskelesi', prio: 45 },
+  marina: { color: '#2b323b', label: 'Marina', prio: 42 },
+  airport: { color: '#2b323b', label: 'Havalimanı', prio: 40 },
+  military: { color: '#2b323b', label: 'Askeri üs', prio: 38 },
+  viewpoint: { color: '#2b323b', label: 'Seyir terası', prio: 30 },
 };
 export const PLACE_ORDER = ['mission', 'safehouse', 'hospital', 'police', 'gun', 'garage', 'respray', 'food', 'clothes', 'gym', 'casino', 'race', 'barber', 'tattoo', 'date', 'ferry', 'marina', 'airport', 'military', 'viewpoint'];
 

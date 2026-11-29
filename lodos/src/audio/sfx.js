@@ -327,41 +327,59 @@ def('explosion', { dur: 3.6, level: 0.98, reverb: 0.55, ch: 2, prio: 2, gap: 0.1
   // long rumble
   p.hit(t + 0.05, { kind: 'brown', filter: 'lowpass', f: 130, a: 0.15, d: 0.8, g: 1.2, to: out });
 });
+// Car crash, layered by impact size (0..1):
+//   thud    the mass of the car: a sub-bass body drop + a muffled low-passed noise slam (always, dominant on small hits)
+//   crunch  sheet metal buckling: driven, dense band-passed grains spread over 50-400 ms, plus inharmonic panel rings
+//   glass   heavy hits only: a bright shatter crack and falling shards; the biggest also rattle loose parts afterwards
 function crash(p, t, out, size, r) {
-  const drive = p.shaper(driveCurve(1.6), out);
-  // body thud
-  p.tone(t, { f: 115 - 40 * size, f1: 45, sweep: 0.1, a: 0.001, d: 0.05 + 0.07 * size, g: 1, to: drive });
-  p.hit(t, { kind: 'pink', filter: 'lowpass', f: 1400 - 500 * size, a: 0.001, d: 0.03 + 0.05 * size, g: 2.2, to: drive });
-  // sheet metal: two inharmonic clunks
-  const base = (520 - 300 * size) * (0.9 + r() * 0.2);
-  p.ring(t, { type: 'triangle', f: base, ratios: [1, 1.47, 2.09, 2.56, 3.31, 4.13], d: 0.05 + 0.14 * size, g: 0.55, spread: 0.03, to: out });
-  p.ring(t + 0.022 + 0.03 * size, { type: 'triangle', f: base * 1.31, ratios: [1, 1.52, 2.27, 3.05], d: 0.04 + 0.1 * size, g: 0.3, spread: 0.03, to: out });
-  // crumple: grains of band-passed noise
-  const grains = Math.round(6 + 14 * size), span = 0.05 + 0.3 * size;
+  const drive = p.shaper(driveCurve(1.4 + size * 1.4), out);
+  const low = p.filter('lowpass', 900 - 350 * size, 0.7, out);
+  // thud: body mass (sub drop) + slam
+  p.tone(t, { f: 95 - 30 * size, f1: 34, sweep: 0.12 + 0.12 * size, a: 0.001, d: 0.12 + 0.22 * size, g: 1.25, to: low });
+  p.tone(t, { type: 'triangle', f: 170 - 50 * size, f1: 70, sweep: 0.06, a: 0.001, d: 0.05 + 0.06 * size, g: 0.6, to: low });
+  p.hit(t, { kind: 'brown', filter: 'lowpass', f: 700, f1: 160, sweep: 0.2, a: 0.001, d: 0.08 + 0.16 * size, g: 2.4, to: low });
+  p.hit(t, { kind: 'pink', filter: 'lowpass', f: 2200 - 700 * size, a: 0.0006, d: 0.02 + 0.03 * size, g: 1.4, to: drive });
+  // crunch: buckling panels
+  const base = (430 - 220 * size) * (0.9 + r() * 0.2);
+  const metal = p.filter('bandpass', 1400, 0.6, drive);
+  p.ring(t + 0.004, { type: 'triangle', f: base, ratios: [1, 1.47, 2.09, 2.56, 3.31, 4.13], d: 0.06 + 0.2 * size, g: 0.45, spread: 0.04, to: out });
+  p.ring(t + 0.02 + 0.04 * size, { type: 'triangle', f: base * 1.37, ratios: [1, 1.52, 2.27, 3.05], d: 0.05 + 0.14 * size, g: 0.28, spread: 0.04, to: out });
+  p.hit(t, { kind: 'white', filter: 'bandpass', f: 1800, f1: 700, sweep: 0.08 + 0.25 * size, q: 0.8, a: 0.001, d: 0.04 + 0.18 * size, g: 0.9 * size + 0.25, to: metal });
+  const grains = Math.round(10 + 30 * size), span = 0.06 + 0.34 * size;
   for (let i = 0; i < grains; i++) {
-    const at = t + Math.pow(r(), 1.3) * span;
-    p.hit(at, { f: 500 + r() * 2600, q: 1 + r() * 2, a: 0.0006, d: 0.006 + r() * 0.016, g: (0.5 + r() * 0.5) * (1 - (at - t) / span * 0.6), to: drive });
+    const at = t + Math.pow(r(), 1.5) * span, fade = 1 - (at - t) / span * 0.7;
+    p.hit(at, { f: 350 + r() * 3200, q: 1.5 + r() * 3, a: 0.0005, d: 0.005 + r() * 0.02, g: (0.45 + r() * 0.55) * fade, to: drive });
+    if (r() < 0.35) p.tone(at, { type: 'triangle', f: 300 + r() * 900, a: 0.0005, d: 0.01 + r() * 0.02, g: 0.12 * fade, to: out });
   }
-  if (size >= 0.55) {     // glass + plastic
-    p.hit(t + 0.01, { filter: 'highpass', f: 4500, a: 0.001, d: 0.03 + 0.03 * size, g: 0.5 * size, to: out });
-    const tinkles = Math.round(12 * size);
-    for (let i = 0; i < tinkles; i++) {
-      const f = 2800 + r() * 5500;
-      p.tone(t + 0.03 + Math.pow(r(), 1.5) * 0.55 * size, { f, a: 0.0006, d: 0.008 + r() * 0.03, g: 0.08 + r() * 0.14, to: out });
+  if (size >= 0.6) {     // glass
+    const gl = (size - 0.5) * 2;
+    p.hit(t + 0.012, { filter: 'highpass', f: 4200, a: 0.0005, d: 0.03 + 0.03 * gl, g: 0.55 * gl, to: out });
+    p.hit(t + 0.012, { f: 2600, q: 1, a: 0.0005, d: 0.03, g: 0.3 * gl, to: out });
+    const shards = Math.round(10 + 16 * gl);
+    for (let i = 0; i < shards; i++) {
+      const at = t + 0.03 + Math.pow(r(), 1.6) * 0.6 * size, f = 2600 + r() * 6200;
+      p.tone(at, { f, a: 0.0005, d: 0.008 + r() * 0.035, g: (0.07 + r() * 0.14) * gl, to: out });
     }
   }
   if (size >= 0.9) {      // loose parts settling
-    for (let i = 0; i < 5; i++) {
-      const at = t + 0.35 + r() * 0.6;
-      p.hit(at, { f: 1200 + r() * 2000, q: 3, a: 0.0006, d: 0.008, g: 0.2, to: out });
-      p.tone(at, { type: 'triangle', f: 500 + r() * 900, a: 0.0006, d: 0.015, g: 0.1, to: out });
+    for (let i = 0; i < 6; i++) {
+      const at = t + 0.4 + r() * 0.7;
+      p.hit(at, { f: 900 + r() * 2200, q: 3, a: 0.0006, d: 0.01, g: 0.18, to: out });
+      p.tone(at, { type: 'triangle', f: 400 + r() * 900, a: 0.0006, d: 0.02, g: 0.1, to: out });
     }
   }
 }
-const CRASH = { prio: 2, gap: 0.09, ref: 10, max: 160, pv: 0.08, variants: 2 };
-def('crash_small', { ...CRASH, dur: 0.5, level: 0.5, reverb: 0.14, prio: 1 }, (p, t, out, r) => crash(p, t, out, 0.3, r));
-def('crash_medium', { ...CRASH, dur: 0.9, level: 0.72, reverb: 0.2 }, (p, t, out, r) => crash(p, t, out, 0.62, r));
-def('crash_big', { ...CRASH, dur: 1.5, level: 0.92, reverb: 0.28 }, (p, t, out, r) => crash(p, t, out, 1, r));
+const CRASH = { prio: 2, gap: 0.09, ref: 10, max: 160, pv: 0.07, variants: 3 };
+// light bump: soft, short rubber / plastic thump — no metal, no glass
+def('crash_bump', { ...CRASH, dur: 0.3, level: 0.42, reverb: 0.08, prio: 1, gap: 0.12, ref: 7, max: 90, variants: 2 }, (p, t, out, r) => {
+  const low = p.filter('lowpass', 520 + r() * 120, 0.7, out);
+  p.tone(t, { f: 120 + r() * 25, f1: 55, sweep: 0.07, a: 0.002, d: 0.09, g: 1, to: low });
+  p.hit(t, { kind: 'brown', filter: 'lowpass', f: 600, a: 0.002, d: 0.06, g: 1.6, to: low });
+  p.hit(t + 0.004, { kind: 'pink', f: 900 + r() * 400, q: 1.2, a: 0.001, d: 0.025, g: 0.35, to: out });
+});
+def('crash_small', { ...CRASH, dur: 0.6, level: 0.55, reverb: 0.14, prio: 1 }, (p, t, out, r) => crash(p, t, out, 0.3, r));
+def('crash_medium', { ...CRASH, dur: 1.0, level: 0.78, reverb: 0.2 }, (p, t, out, r) => crash(p, t, out, 0.65, r));
+def('crash_big', { ...CRASH, dur: 1.7, level: 0.95, reverb: 0.28 }, (p, t, out, r) => crash(p, t, out, 1, r));
 def('glass', { dur: 1.0, level: 0.6, reverb: 0.16, gap: 0.08, ref: 8, max: 90, pv: 0.08, variants: 2 }, (p, t, out, r) => {
   p.hit(t, { filter: 'highpass', f: 3800, a: 0.0005, d: 0.022, g: 0.9, to: out });
   p.hit(t, { f: 2400, q: 1, a: 0.0005, d: 0.035, g: 0.6, to: out });

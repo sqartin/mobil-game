@@ -55,7 +55,7 @@ const RACES = [
   { id: 'race_5', title: 'Beylerbeyi Virajları', reward: 1400, stops: ['viewpoint', 'baron_villa', 'respray'], rivals: ['sport', 'super', 'sport'] },
   { id: 'race_6', title: 'Otogar Koşusu', reward: 2000, stops: ['expressway_end', 'port_gate', 'hospital', 'safehouse', 'expressway_start'], rivals: ['super', 'sport', 'muscle'] },
 ];
-const RACE_GATE = 'kordon_gecesi';
+const RACE_GATE = 'galeri';
 const real = (s) => !!s && s.isStub !== true;
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const lira = (n) => `${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} ₺`;
@@ -541,7 +541,8 @@ export function createActivities(game) {
     if (tick > 0) return;
     tick = 0.1;
     refreshRaces();
-    if (game.mode !== 'play' || p.alive === false) { setPrompt(false); nearZone = null; return; }
+    // inside any interior room (shop or home, both built 600 m above the street) no street zone may trigger
+    if (game.mode !== 'play' || p.alive === false || num(p.position.y) > 300) { setPrompt(false); nearZone = null; return; }
     const px = p.position.x, pz = p.position.z, inCar = !!p.inVehicle;
     const slow = Math.abs(num(p.vehicle && p.vehicle.speed)) < 3;
     let near = null;
@@ -566,8 +567,9 @@ export function createActivities(game) {
       if (z.kind === 'respray' && inCar && slow) { z.armed = false; respray(); }
       else if (z.kind === 'race' && inCar && slow && !onMission()) {
         z.armed = false;
-        if (wantedLevel() > 0) notify('Peşinde polis varken yarış olmaz.'); else safe(() => startRace(z.id));
-      }
+        if (wantedLevel() > 0) notify('Peşinde polis varken yarış olmaz.');
+        else if (!safe(() => startRace(z.id))) notify('Yarış şu an başlatılamadı. Biraz uzaklaşıp tekrar gel.');
+      } else if (z.kind === 'race' && !inCar && !onMission()) { z.armed = false; notify('Sokak yarışı: bir araçla gelip işaretin içinde dur.'); }
     }
     if (!pursuit()) pursuitHinted = false;
     nearZone = near;

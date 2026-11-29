@@ -30,9 +30,9 @@ const def = (name, bw, paint, n = 1) => { TILES[name] = { layer: PAINTERS.length
 const SHOP_NAMES = [
   ['BAKKAL YILDIZ', '#b3261e', '#fff4d6'], ['KIYI KAHVESİ', '#3b2a1e', '#f2c14e'], ['LODOS FIRINI', '#f3e3bf', '#7a2e12'], ['ŞİFA ECZANESİ', '#ffffff', '#c8102e'],
   ['BERBER CEMAL', '#1d3557', '#f1faee'], ['BALIKÇI NURİ', '#0f5c7a', '#e8f6ff'], ['TERZİ HATİCE', '#5b2a52', '#f7d9ee'], ['SİMİT SARAYI', '#c9861a', '#fff8e1'],
-  ['MARTI ÇAY EVİ', '#20603d', '#f4f1de'], ['İMBAT MEYHANESİ', '#12263a', '#f4d35e'], ['MARTI KİTABEVİ', '#f4f1de', '#264653'], ['ZEYTİN LOKANTASI', '#3d5a2a', '#f6f0d8'],
+  ['MARTI ÇAY EVİ', '#20603d', '#f4f1de'], ['ASMALI MEYHANESİ', '#12263a', '#f4d35e'], ['MARTI KİTABEVİ', '#f4f1de', '#264653'], ['ZEYTİN LOKANTASI', '#3d5a2a', '#f6f0d8'],
   ['BEREKET MANAV', '#2f7d32', '#fffde7'], ['ALTIN KUYUMCU', '#141414', '#e9c46a'], ['İNCİ PASTANESİ', '#f7c6d0', '#6d213c'], ['GÜL TUHAFİYE', '#8e2f5c', '#ffe9f3'],
-  ['KASAP EMİN', '#8b1e1e', '#ffffff'], ['PAPATYA ÇİÇEKÇİLİK', '#fff7d1', '#3a7d44'], ['DEMİR NALBUR', '#e07a1f', '#1b1b1b'], ['EGE DONDURMA', '#bfe9f5', '#b03a6b'],
+  ['KASAP EMİN', '#8b1e1e', '#ffffff'], ['PAPATYA ÇİÇEKÇİLİK', '#fff7d1', '#3a7d44'], ['DEMİR NALBUR', '#e07a1f', '#1b1b1b'], ['MODA DONDURMA', '#bfe9f5', '#b03a6b'],
   ['TEKEL BÜFE', '#f2d024', '#1a1a1a'], ['NAKIŞ HALI', '#7a1f2b', '#f0d9a8'], ['ZAMAN SAATÇİ', '#22333b', '#eae0d5'], ['ANI FOTOĞRAF', '#0b0b0b', '#ff5d73'],
   ['KUAFÖR SEVİM', '#2b2d42', '#f8c8dc'], ['GÜVEN EMLAK', '#0d3b66', '#faf0ca'], ['ÖZ BÜFE', '#e63946', '#ffffff'], ['DERYA ECZANESİ', '#ffffff', '#c1121f'],
   ['ŞAFAK KIRTASİYE', '#3a86ff', '#ffffff'], ['KARDEŞLER DÖNER', '#7f1d1d', '#ffd166'], ['NUR OPTİK', '#14213d', '#e5e5e5'], ['AYDIN ELEKTRİK', '#ffbe0b', '#1b1b1b'],
@@ -43,8 +43,8 @@ const WORK_NAMES = [
   ['OTO ELEKTRİK', '#ffffff', '#1557b0'], ['POYRAZ NAKLİYAT', '#0f5132', '#ffffff'], ['HIRDAVAT', '#e07a1f', '#ffffff'], ['YEDEK PARÇA', '#ffffff', '#c8102e'],
 ];
 const ROOF_NAMES = [
-  ['EGEBANK', '#0c2a52', '#ffffff'], ['LODOS HOLDİNG', '#101214', '#ffb703'], ['KÖRFEZ SİGORTA', '#7a0f1c', '#ffffff'], ['MAVİ TELEKOM', '#0a1a2f', '#4cc9f0'],
-  ['OTEL KORDON', '#101214', '#ff6b6b'], ['İMBAT PALAS', '#1a1423', '#ffd166'], ['OTEL YAKAMOZ', '#06202a', '#8ef6e4'], ['POYRAZ ENERJİ', '#13212b', '#9ef01a'],
+  ['BOĞAZBANK', '#0c2a52', '#ffffff'], ['LODOS HOLDİNG', '#101214', '#ffb703'], ['MARMARA SİGORTA', '#7a0f1c', '#ffffff'], ['MAVİ TELEKOM', '#0a1a2f', '#4cc9f0'],
+  ['OTEL PERA', '#101214', '#ff6b6b'], ['GALATA PALAS', '#1a1423', '#ffd166'], ['OTEL YAKAMOZ', '#06202a', '#8ef6e4'], ['POYRAZ ENERJİ', '#13212b', '#9ef01a'],
 ];
 /** POI signs: [lines], background, text colour, optional accent painter key. */
 const POI_SIGNS = {

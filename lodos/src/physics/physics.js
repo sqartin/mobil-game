@@ -199,7 +199,7 @@ export function createPhysics(game) {
   };
   const cm = (a, b, friction, restitution, extra) => world.addContactMaterial(new CANNON.ContactMaterial(a, b, { friction, restitution, ...extra }));
   cm(materials.vehicle, materials.ground, 0.22, 0.08);
-  cm(materials.vehicle, materials.vehicle, 0.18, 0.15);
+  cm(materials.vehicle, materials.vehicle, 0.18, 0.1, { contactEquationStiffness: 6e7, contactEquationRelaxation: 2.5 });   // stiffer car-car contacts: no visible overlap on light bumps
   cm(materials.vehicle, materials.prop, 0.25, 0.1);
   cm(materials.vehicle, materials.character, 0.05, 0.0);
   cm(materials.character, materials.ground, 0.0, 0.0);
@@ -234,7 +234,13 @@ export function createPhysics(game) {
       return body;
     },
     removeBody(body) {
-      if (body && body.world === world) world.removeBody(body);
+      if (!body) return;
+      if (body.world === world) { world.removeBody(body); return; }
+      // added during this very step (still queued): cancel the queued add, or it would land after the remove as a
+      // ghost collider nobody owns
+      for (let i = pendingOps.length - 2; i >= 0; i -= 2) {
+        if (pendingOps[i + 1] === body) { if (pendingOps[i] === 1) pendingOps.splice(i, 2); break; }
+      }
     },
     entityOf(body) { return (body && body.userData && body.userData.entity) || null; },
 

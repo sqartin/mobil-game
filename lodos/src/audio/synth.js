@@ -299,7 +299,8 @@ export function createRig(ctx, opts = {}) {
   const rumble = ctx.createBiquadFilter(); rumble.type = 'highpass'; rumble.frequency.value = 24; rumble.Q.value = 0.707; rumble.connect(comp);
   const master = ctx.createGain(); master.connect(rumble);
   const world = ctx.createGain(); world.connect(master);           // muted while the game is paused
-  const musicLP = ctx.createBiquadFilter(); musicLP.type = 'lowpass'; musicLP.frequency.value = 20000; musicLP.Q.value = 0.5; musicLP.connect(master);
+  const pauseGain = ctx.createGain(); pauseGain.connect(master);   // music level while paused (setPaused)
+  const musicLP = ctx.createBiquadFilter(); musicLP.type = 'lowpass'; musicLP.frequency.value = 20000; musicLP.Q.value = 0.5; musicLP.connect(pauseGain);
   const duck = ctx.createGain(); duck.connect(musicLP);
   const mk = (to) => { const g = ctx.createGain(); g.connect(to); return g; };
   rig.buses = { sfx: mk(world), engine: mk(world), ambient: mk(world), ui: mk(master), music: mk(duck) };
@@ -348,6 +349,7 @@ export function createRig(ctx, opts = {}) {
     rig.paused = !!paused;
     world.gain.setTargetAtTime(paused ? 0 : 1, t, paused ? 0.03 : 0.08);
     musicLP.frequency.setTargetAtTime(paused ? 700 : 20000, t, paused ? 0.08 : 0.15);
+    pauseGain.gain.setTargetAtTime(paused ? 0.5 : 1, t, paused ? 0.08 : 0.15);
   };
   /** Lowers the music bus by `amount` (0..1) for `seconds`, then lets it swell back. */
   rig.duck = (amount, seconds2) => {

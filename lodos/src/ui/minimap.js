@@ -30,6 +30,7 @@ import { createFullMap, FULLMAP_CSS } from './minimapFull.js';
 const REDRAW = 1 / 24, REDRAW_LOW = 1 / 15, RANGE_MIN = 92, RANGE_MAX = 235, ANCHOR_Y = 0.66, WAYPOINT_TAG = 'waypoint', ARRIVE = 14;
 const CSS = `.mm-radar { display: block; pointer-events: none; }
 .mm-radar-host { pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }` + FULLMAP_CSS;
+const RADAR_ESSENTIAL = { safehouse: 1, hospital: 1, police: 1, garage: 1 };      // places kept on the radar during a mission
 const TAP_SLOP = 16, TAP_MAX_MS = 600, RADAR_PAD = 14, REDRAW_BEHIND = 1 / 10, ANIM_MS = 280;
 
 export function createMinimap(game, container) {
@@ -294,16 +295,26 @@ export function createMinimap(game, container) {
     const bsz = Math.max(17, Math.min(22, css * 0.15)) * dpr, bh = bsz * 0.5;
     clus.reset(bsz * 0.8);
     const ms = missionStarts(dyn);
+    // off the radar only the NEAREST mission start is pinned to the edge (a dozen arrows on the rim say nothing)
+    let nearStart = null, nearD = Infinity;
+    for (let i = 0; i < ms.length; i++) {
+      if (!resolveTarget(ms[i].target, tp)) continue;
+      const d = Math.hypot(tp.x - pl.x, tp.z - pl.z);
+      if (d < nearD) { nearD = d; nearStart = ms[i]; }
+    }
     for (let i = 0; i < ms.length; i++) {
       if (!resolveTarget(ms[i].target, tp)) continue;
       const x = a * tp.x - b * tp.z + e, y = b * tp.x + a * tp.z + f;
       if (x < -bh || y < -bh || x > W + bh || y > H + bh) continue;
       clus.add(x, y, ms[i], 'mission');
     }
+    // (a running mission keeps the radar for the job: only the places you may need in a hurry stay on it)
+    const busy = !!(game.missions && game.missions.active === true);
     const pois = core.pois;
     for (let i = 0; i < pois.length; i++) {
       const p = pois[i], x = a * p.x - b * p.z + e, y = b * p.x + a * p.z + f;
       if (x < -bh || y < -bh || x > W + bh || y > H + bh) continue;
+      if (busy && !RADAR_ESSENTIAL[p.kind]) continue;
       clus.add(x, y, p, p.kind);
     }
     for (let i = 0; i < clus.n; i++) {
@@ -345,6 +356,11 @@ export function createMinimap(game, container) {
         let size = isz * (bl.type === 'objective' || bl.type === 'mission' ? 1.12 : bl.type === 'pickup' ? 0.82 : 1);
         if (t < 1) {
           if (bl.type === 'pickup') continue;
+          // edge pins are for what the player is heading to: the mission's own blips, a routed target / waypoint,
+          // the nearest mission start, and the police while wanted. Shops, races, homes … simply leave the radar.
+          const pin = bl.tag === 'mission' || bl.tag === WAYPOINT_TAG || bl.route === true || (start && bl === nearStart)
+            || (bl.type === 'police' && level > 0);
+          if (!pin) continue;
           x = mx + dx * t; y = my + dy * t;
           const l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, r0 = size * 0.5, r1 = size * 0.86, hw = size * 0.26;
           ctx.beginPath();

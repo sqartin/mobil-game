@@ -620,7 +620,7 @@ export function createFullMap(core, opts) {
     window.addEventListener('resize', onResize);
     W = 0; H = 0; t = 0; overT = 0; baseDirty = true;
     resize();
-    if (!OV && W > 620 && H > 300 && legend.childElementCount) { legend.classList.add('on'); legBtn.classList.add('on'); }
+    // (the legend stays closed until "Yerler" is pressed: opened by default it covered a third of the map)
     if (OV) return;
     last = performance.now();
     raf = requestAnimationFrame(frame);

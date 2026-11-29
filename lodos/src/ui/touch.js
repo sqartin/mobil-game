@@ -441,7 +441,10 @@ export function createTouchControls(game, bridge) {
       }
     } else if (mode === 'cutscene') {
       const c = byId.skip, w = u * 2.3, h = Math.max(48, u * 0.86);
-      c.x = W - sr - m - w / 2 - 4; c.y = H - sb - m - h / 2 - 4; c.r = h / 2; c.pad = 12; c.hw = w / 2; c.hh = h / 2; c.placed = true;
+      // top-right, just under the upper letterbox bar (#fx-layer .lf-bar: 11vh, drawn above this layer — the old
+      // bottom-right spot sat under the lower bar and was invisible on phones); never inside the notch / safe area
+      const bar = Math.ceil((typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : H) * 0.11) - oy;
+      c.x = W - sr - m - w / 2 - 4; c.y = Math.max(st, bar) + 8 + h / 2; c.r = h / 2; c.pad = 12; c.hw = w / 2; c.hh = h / 2; c.placed = true;
       const s = c.el.style;
       s.width = w.toFixed(1) + 'px'; s.height = h.toFixed(1) + 'px'; s.left = (c.x - w / 2).toFixed(1) + 'px'; s.top = (c.y - h / 2).toFixed(1) + 'px';
     }

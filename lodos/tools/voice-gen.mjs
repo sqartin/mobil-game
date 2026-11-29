@@ -31,7 +31,8 @@
 // assets/voice/usage.json and per-file generation signatures in assets/voice/gen.json (build.mjs copies neither).
 // Errors: 401 / 402 / 429 or a quota message stop the run cleanly; what was generated so far is kept and indexed.
 import { readFile, writeFile, readdir, mkdir, stat, unlink } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -45,6 +46,8 @@ const flag = (k) => argv.includes('--' + k);
 const opt = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 
 const API = 'https://api.elevenlabs.io/v1/text-to-speech/';
+/** API key: $ELEVENLABS_API_KEY or the file ~/.elevenlabs_key (outside the repo; never committed or bundled). */
+const API_KEY = (process.env.ELEVENLABS_API_KEY || (() => { try { return readFileSync(path.join(os.homedir(), '.elevenlabs_key'), 'utf8').trim(); } catch (e) { return ''; } })()).trim();
 const MODELS = { v3: 'eleven_v3', v2: 'eleven_multilingual_v2' };
 const MODEL_KEY = MODELS[opt('model', 'v3')] ? opt('model', 'v3') : 'v3';
 const MODEL = MODELS[MODEL_KEY];
@@ -65,6 +68,22 @@ export const VOICES = {
 
 // ---- casting (speaker → premade voice name + voice settings) ------------------------------------------------------
 const CAST = {
+  // ---- "Son Bir Şans"
+  'Yasin': { voice: 'Liam', stability: 0.45 },
+  'Anne': { voice: 'Matilda', stability: 0.5 },
+  'Mert': { voice: 'Will', stability: 0.4 },
+  'Serhat': { voice: 'Callum', stability: 0.4, style: 0.3 },
+  'Burak': { voice: 'Charlie', stability: 0.35 },
+  'Genç': { voice: 'Chris', stability: 0.35 },
+  'Volkan': { voice: 'Daniel', stability: 0.55, style: 0.2 },
+  'Cemal Usta': { voice: 'Bill', stability: 0.5 },
+  'Doktor': { voice: 'Sarah', stability: 0.55 },
+  'Nuri Amca': { voice: 'George', stability: 0.5 },
+  'Polis Memuru': { voice: 'Eric', stability: 0.45 },
+  'Serhat\'ın Adamı': { voice: 'Harry', stability: 0.4 },
+  'Volkan\'ın Adamı': { voice: 'Roger', stability: 0.45 },
+  'Kemal (mektup)': { voice: 'Brian', stability: 0.55 },
+  // ---- old story
   'Deniz': { voice: 'Liam', stability: 0.45 },
   'Rıza Usta': { voice: 'Bill', stability: 0.5 },
   'Selin': { voice: 'Sarah', stability: 0.45 },
@@ -227,15 +246,18 @@ const EMO_FIELDS = /emotion:\s*'(\w+)'\s*,\s*intensity:\s*([\d.]+)/;
 const EMO_COMMENT = /\/\/\s*emotion:\s*(\w+)\s+([\d.]+)/;
 export async function storyLines() {
   const names = await castNames();
-  const files = (await readdir(path.join(root, 'src/story/data'))).filter((f) => /^m\d+.*\.js$/.test(f)).sort();
+  const files = (await readdir(path.join(root, 'src/story/data'))).filter((f) => /^[ms]\d+.*\.js$/.test(f)).sort();
   const lines = [];
   const reObj = new RegExp(`\\{\\s*who:\\s*([A-Z_]+|'[^']*')\\s*,\\s*text:\\s*(?:${Q}|[^'\`{}]*?\\?\\s*${Q}\\s*:\\s*${Q})([^}]*)\\}`, 'g');
   const reSay = new RegExp(`m\\.say\\(\\s*([A-Z_]+|'[^']*')\\s*,\\s*${Q}`, 'g');
   for (const f of files) {
     const src = await readFile(path.join(root, 'src/story/data', f), 'utf8');
     const mission = f.replace(/\.js$/, '');
+    const local = { ...names };
+    for (const m of src.matchAll(new RegExp(`\\b([A-Z_]{2,})\\s*=\\s*${Q}`, 'g'))) local[m[1]] = unq(m[2]);
     const add = (who, text, emotion, intensity) => {
-      const speaker = who.startsWith('\'') ? who.slice(1, -1) : names[who];
+      const speaker = who.startsWith('\'') ? unq(who.slice(1, -1)) : local[who];
+      if (speaker && text && !emotion) { const e = guessEmotion(speaker, unq(text), mission); emotion = e[0]; intensity = e[1]; }
       if (!speaker || !text) return;
       lines.push({ speaker, text: unq(text), kind: 'story', mission, emotion: emotion || null, intensity: intensity === undefined ? 0.5 : +intensity });
     };
@@ -251,12 +273,34 @@ export async function storyLines() {
   return lines;
 }
 
+/**
+ * "Son Bir Şans" lines carry no emotion annotations: one is derived from the scene and the line (eleven_v3 turns it into
+ * an audio tag; the model also reads the feeling from the Turkish text itself).
+ */
+const SAD = /s05_|s09_|s12_|s14_/, TENSE = /s06_|s07_|s11_|s13_|s15_/, WARM = /s02_|s03_/;
+const HARD = new Set(['Serhat', 'Burak', 'Genç', 'Polis Memuru', 'Serhat\'ın Adamı', 'Volkan\'ın Adamı']);
+function guessEmotion(speaker, t, mission) {
+  const shout = /!/.test(t), trail = /…|\.\.\./.test(t), q = /\?\s*$/.test(t);
+  if (speaker === 'Kemal (mektup)') return ['sad', 0.55];
+  if (HARD.has(speaker) && (shout || /\blan\b|bittin|Gösterin|Yere yat/i.test(t))) return ['angry', 0.8];
+  if (shout) return SAD.test(mission) ? ['worried', 0.75] : ['angry', 0.65];
+  if ((speaker === 'Anne' || speaker === 'Cemal Usta') && !SAD.test(mission) && !TENSE.test(mission)) return ['warm', 0.5];
+  if (speaker === 'Volkan' && TENSE.test(mission)) return ['threatening', 0.5];
+  if (HARD.has(speaker)) return ['threatening', 0.55];
+  if (SAD.test(mission)) return trail ? ['sad', 0.7] : ['sad', 0.45];
+  if (trail) return ['worried', 0.45];
+  if (TENSE.test(mission)) return [q ? 'worried' : 'calm', 0.4];
+  if (WARM.test(mission)) return ['warm', 0.45];
+  return ['calm', 0.3];
+}
+
 // ---- TTS ----------------------------------------------------------------------------------------------------------
 class StopError extends Error {}
 let sent = 0;
 async function post(voice, body, file) {
   const tmp = file + '.part';
   const { stdout } = await run('curl', ['-sS', '-X', 'POST', `${API}${voice}?output_format=${FORMAT}`,
+    ...(API_KEY ? ['-H', 'xi-api-key: ' + API_KEY] : []),
     '-H', 'content-type: application/json', '-H', 'accept: audio/mpeg', '--data-binary', JSON.stringify(body), '-o', tmp, '-w', '%{http_code}'], { maxBuffer: 1 << 20 });
   const code = +stdout.trim();
   let msg = '';

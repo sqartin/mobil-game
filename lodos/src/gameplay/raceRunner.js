@@ -24,7 +24,7 @@ export async function runRace(m, spec, kit = {}) {
   const boat = spec.kind === 'boat';
   const gateY = (c) => (c.water || boat ? -0.45 : groundY(game, c.x, c.z));
   // ---- rivals
-  const racers = [{ v: car, name: 'Deniz', you: true, cp: 0, done: false, time: 0, lapT: 0, best: 0, drv: null }];
+  const racers = [{ v: car, name: 'Yasin', you: true, cp: 0, done: false, time: 0, lapT: 0, best: 0, drv: null }];
   const rivals = spec.rivals || [];
   for (let i = 0; i < rivals.length; i++) {
     const r = rivals[i], slot = spec.grid[(i + 1) % spec.grid.length];

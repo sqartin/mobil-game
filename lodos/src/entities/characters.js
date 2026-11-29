@@ -106,7 +106,7 @@ const HEAD_SEATED = 0.92;        // head top above the seat cushion (scale 1, de
 const HEAD_CLEAR = 0.07;          // incl. ~3 cm the strong recline gives back through the neck / head counter-tilt
 const GETUP_TIME = 1.15;
 const NORMAL = 0, RAG = 1, GETUP = 2, DEAD = 3;
-const NAMES = { player: 'Deniz Karaca', riza: 'Rıza Usta', selin: 'Selin Aksoy', baron: 'Haldun "Baron" Vural', komiser: 'Aydan Tekin', cop: 'Polis', gang_a: 'Çete Üyesi', gang_b: 'Çete Üyesi', worker: 'İşçi', tourist: 'Turist', civilian: 'Yurttaş' };
+const NAMES = { player: 'Yasin', anne: 'Anne', mert: 'Mert', serhat: 'Serhat', kardes: 'Burak', volkan: 'Volkan', cemal: 'Cemal Usta', doktor: 'Doktor', mahalle: 'Genç', riza: 'Rıza Usta', selin: 'Selin Aksoy', baron: 'Haldun "Baron" Vural', komiser: 'Aydan Tekin', cop: 'Polis', gang_a: 'Çete Üyesi', gang_b: 'Çete Üyesi', worker: 'İşçi', tourist: 'Turist', civilian: 'Yurttaş' };
 
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -114,7 +114,7 @@ const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
 const _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3();
-const _yAxis = new THREE.Vector3(0, 1, 0);
+const _yAxis = new THREE.Vector3(0, 1, 0), _xAxisD = new THREE.Vector3(1, 0, 0);
 const _cv = new CANNON.Vec3(), _cp = new CANNON.Vec3();
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 let _cull = null;   // game.culling (core/culling.js): characters hidden behind buildings last frame skip their animation
@@ -276,7 +276,37 @@ class Character {
     return true;
   }
 
-  setPose(name) { this._pose = name && POSES.indexOf(name) >= 0 ? name : null; }
+  setPose(name) {
+    const was = this._pose;
+    // a dead / downed body takes no pose (a late 'sit' / 'talk' from an AI or mission must not pin a corpse upright)
+    if (!this.alive || ((this._phase === RAG || this._phase === DEAD) && name === 'sit')) name = null;
+    this._pose = name && POSES.indexOf(name) >= 0 ? name : null;
+    if ((was === 'hug') !== (this._pose === 'hug')) this._setMask();      // a hug lets two bodies close in (see _setMask)
+    // seated npc (sofa, bed edge, café stool): the upright capsule would collide with the seat and be shoved off it —
+    // pin the body where it was placed until it gets up
+    const b = this.body;
+    if (b && this.kind !== 'player') {
+      if (this._pose === 'sit' && !this._pinned) {
+        this._pinned = { type: b.type, resp: b.collisionResponse };
+        b.velocity.set(0, 0, 0); b.type = CANNON.Body.KINEMATIC; b.collisionResponse = false;
+      } else if (this._pose !== 'sit' && this._pinned) {
+        b.type = this._pinned.type; b.collisionResponse = this._pinned.resp; this._pinned = null;
+        b.velocity.set(0, 0, 0); b.wakeUp && b.wakeUp();
+      }
+    }
+  }
+  /** Release a seated pin (KINEMATIC, no collision response) so the body falls / tumbles freely again. */
+  _unpin() {
+    const b = this.body || this._body, pin = this._pinned;
+    if (!pin) return;
+    this._pinned = null;
+    if (!b) return;
+    b.type = pin.type === CANNON.Body.KINEMATIC ? CANNON.Body.DYNAMIC : pin.type;
+    b.collisionResponse = pin.resp !== false;
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    b.updateMassProperties && b.updateMassProperties();
+    b.wakeUp && b.wakeUp();
+  }
   setAim(on, pitch = 0) { this._aim = !!on && !this.swimming; this._aimPitch = clamp(num(pitch), -1.3, 1.3); }
   recoil() { this.anim.recoil(1); }
   punch(kind = 0) { if (this._phase === NORMAL && this.alive) { this.anim.punch(kind); return true; } return false; }   // kind: characterStrikes.js STRIKE
@@ -337,7 +367,9 @@ class Character {
     this.alive = false;
     this.health = 0;
     this._mspeed = 0; this._aim = false;
+    this.setPose(null);                    // drop sit / talk / cower poses and a seated KINEMATIC pin
     this.sys.game.events.emit('character:died', { character: this, info: info || null });
+    if (this.alive) return;                // revived by a death listener
     if (this.vehicle) this.exitVehicle('left');
     const d = info && info.direction, type = info && info.type;
     const k = type === 'explosion' ? 6.5 : type === 'melee' ? 2.6 : type === 'bullet' ? 1.8 : 0;
@@ -358,6 +390,18 @@ class Character {
     } else if (this._phase === RAG) this._ragDur = Math.min(this._ragDur, this._ragT + 0.3);
   }
 
+  /** Seconds this body has spent more than 3 m below the terrain on dry land (0 when it is fine). Terrain only
+   *  (world.heightAt), so roads under bridges / decks never count. */
+  _underCheck(p, h) {
+    const w = this.sys.game && this.sys.game.world;
+    if (!w || typeof w.heightAt !== 'function') return 0;
+    if ((this._underScan = (this._underScan || 0) - h) > 0) return this._underT || 0;
+    this._underScan = 0.25;
+    const ty = num(w.heightAt(p.x, p.z), -1e9);
+    const wet = (typeof w.isSea === 'function' && w.isSea(p.x, p.z)) || (typeof w.isWater === 'function' && w.isWater(p.x, p.z));
+    return !wet && p.y - H0 < ty - 3 ? (this._underT || 0) + 0.25 : 0;
+  }
+
   /** Knock down: the body tumbles freely, then the character gets up again if alive. impulse in N·s. */
   ragdoll(impulse, seconds = 2.5) {
     if (this._phase === DEAD) return;
@@ -365,7 +409,8 @@ class Character {
     if (!this.body) this._addBody();
     const b = this.body;
     if (!b) { if (!this.alive) this._freezeDead(); return; }     // no physics available: collapse on the spot
-    if (this._climbT >= 0) this._endClimb(b);
+    if (this._pinned) { this._pose = null; this._unpin(); }      // seated pin: the body must be free to fall
+    if (this._climbT >= 0) this._endClimb(b, false);
     if (this.swimming) this._setSwim(false);
     if (this._phase !== RAG) {
       if (this._phase === GETUP) this._syncGroup();
@@ -396,8 +441,10 @@ class Character {
   // --------------------------------------------------------------------------------------------- vehicles
   enterVehicle(vehicle, seat = 0) {
     if (!vehicle || vehicle.isStub || !this.alive) return false;
-    if (this.vehicle) this._leaveSeat();
     seat = Math.max(0, seat | 0);
+    // a taken driver seat: refuse BEFORE giving up the current seat (else the character is left seat-less, body-less)
+    if (seat === 0 && typeof vehicle.setDriver === 'function' && vehicle.driver && vehicle.driver !== this) return false;
+    if (this.vehicle) this._leaveSeat();
     if (typeof vehicle.addOccupant === 'function') {
       if (seat === 0 && typeof vehicle.setDriver === 'function') {
         if (vehicle.driver && vehicle.driver !== this) return false;
@@ -412,7 +459,7 @@ class Character {
       if (Array.isArray(vehicle.occupants) && vehicle.occupants.indexOf(this) < 0) vehicle.occupants.push(this);
     }
     if (this._phase !== NORMAL) this._stand();
-    if (this._climbT >= 0) this._endClimb(this.body);
+    if (this._climbT >= 0) this._endClimb(this.body, false);
     if (this.swimming) this._setSwim(false);
     this._removeBody();
     this.vehicle = vehicle; this.seat = seat;
@@ -453,9 +500,13 @@ class Character {
         _v1.set(vp.x + fx * half * s, vp.y, vp.z + fz * half * s);
       }
       found = sys.spotFree(seatW, _v1, v.body);
+      if (found) {
+        // the spot must not be inside / under another car parked alongside (its roof is above the floor ray's start)
+        _v1.y = sys.floorAt(_v1.x, num(vp.y) + 1.2, _v1.z, v.body);
+        if (sys.vehicleTrapping(_v1.x, _v1.y, _v1.z, null)) found = false;
+      }
     }
     if (!found) _v1.set(vp.x, num(vp.y) + (v.def ? num(v.def.height, 1.5) : 1.5) + 0.1, vp.z);
-    else _v1.y = sys.floorAt(_v1.x, num(vp.y) + 1.2, _v1.z, v.body);
     const vel = v.velocity, vx = vel ? num(vel.x) : 0, vyv = vel ? num(vel.y) : 0, vz = vel ? num(vel.z) : 0;
     const spd = Math.hypot(vx, vz);
     const leftSide = (_v1.x - vp.x) * fz - (_v1.z - vp.z) * fx >= 0 ? 1 : -1;
@@ -580,9 +631,14 @@ class Character {
     this.velocity.set(0, 0, 0);
     this._px = x; this._pz = z; this._peakY = y + H0; this._jumpT = 0;
     this._pvx = this._pvy = this._pvz = 0;
-    if (this._climbT >= 0) this._endClimb(this.body);
+    if (this._climbT >= 0) this._endClimb(this.body, false);
     if (this.swimming) this._setSwim(false);
     if (this._phase === DEAD && !this.alive) { this.group.position.set(x, y, z); return; }
+    if (!this.alive) {                      // a tumbling corpse is moved, never stood back up
+      if (this.body && this._phase === RAG) { this.sys.physics.setPose(this.body, x, y + H0, z, this.body.quaternion); this.body.velocity.set(0, 0, 0); }
+      else { this._syncGroup(); this._freezeDead(); }
+      return;
+    }
     if (this._phase !== NORMAL) this._stand();
     if (this.body) this.sys.physics.setPose(this.body, x, y + H0, z);
     this.onGround = true;
@@ -635,7 +691,8 @@ class Character {
     const b = this.body, phys = this.sys.physics;
     if (!b || !phys) return;
     const full = phys.masks.CHARACTER;
-    b.collisionFilterMask = this._climbT >= 0 ? 0 : this._phase === RAG || this._phase === DEAD || !this.alive ? full & ~phys.groups.VEHICLE : full;
+    b.collisionFilterMask = this._climbT >= 0 ? 0 : this._phase === RAG || this._phase === DEAD || !this.alive ? full & ~phys.groups.VEHICLE
+      : this._pose === 'hug' ? full & ~phys.groups.CHARACTER : full;      // hugging (cutscenes): no push-apart from the other body
   }
 
   _removeBody() {
@@ -721,7 +778,21 @@ class Character {
   _freezeDead() {
     this._phase = DEAD;
     this._deadT = 0;
+    if (this._pinned) { this._pose = null; this._unpin(); }
     this._removeBody();
+    // never leave a corpse standing: an upright body (no physics, frozen mid-tumble, wedged) is laid flat on its back
+    const g = this.group;
+    if (!this._seatParented && g) {
+      _v1.set(0, 1, 0).applyQuaternion(g.quaternion);
+      if (_v1.y > 0.5) {
+        const x = this.position.x, z = this.position.z;
+        const gy = this.sys.floorAt(x, Math.max(this.position.y, g.position.y) + 0.6, z, null);
+        _q1.setFromAxisAngle(_yAxis, this.yaw);
+        g.quaternion.setFromAxisAngle(_xAxisD, -Math.PI / 2).premultiply(_q1);
+        g.position.set(x, gy + 0.12, z);
+        this.position.set(x, gy, z);
+      }
+    }
     this.velocity.set(0, 0, 0);
     this.speed = 0;
   }
@@ -748,7 +819,17 @@ class Character {
       if (this._phase !== NORMAL && this.alive) this._stand();
       return;
     }
+    // slipped through a gap between land slabs (or spawned before the colliders streamed in) and is lying on the
+    // world-wide sea-bed plane under the visible ground: after a second down there, put it back on top
+    if (!this.swimming && (this._underT = this._underCheck(p, h)) > 1) {
+      this._underT = 0;
+      const gy = this.sys.groundAt(p.x, p.z);
+      this.sys.physics.setPose(b, p.x, gy + H0 + 0.05, p.z, b.quaternion);
+      v.set(0, 0, 0);
+      this._peakY = gy + H0;
+    }
     const sys = this.sys;
+    if (this.kind === 'player' && this.alive && this._climbT < 0 && this._unstick(h, b)) return;
     if (this._phase === RAG) { this._fixedRagdoll(h, b); return; }
     if (this._climbT >= 0) { this._fixedClimb(h, b); return; }
     if (this.gearMotor && this._phase === NORMAL && this.alive && this.gearMotor.fixed(this, h, b)) { this._px = p.x; this._pz = p.z; return; }   // gear.js
@@ -807,6 +888,33 @@ class Character {
     this._px = p.x; this._pz = p.z;
   }
 
+  /**
+   * Player only: a body inside / under a vehicle's collision boxes (run over and the car stopped on it, a car pushed
+   * onto it, a bad exit spot) for a moment is moved to the nearest free spot beside the car (or onto its roof).
+   * Sampled every 0.15 s; true when the body was moved this step.
+   */
+  _unstick(h, b) {
+    if ((this._trapScan = (this._trapScan || 0) - h) > 0) return false;
+    this._trapScan = 0.15;
+    const sys = this.sys, p = b.position;
+    const v = sys.vehicleTrapping(p.x, p.y - H0, p.z, null);
+    if (!v) { this._trapT = 0; return false; }
+    this._trapT = (this._trapT || 0) + 0.15;
+    const down = this._phase === RAG;
+    if (this._trapT < (down ? 1.2 : 0.45) || (down && this._ragT < 0.8)) return false;
+    if (!sys.vehicleEscape(v, p.x, p.y - H0, p.z, _v3)) return false;
+    this._trapT = 0;
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    sys.physics.setPose(b, _v3.x, _v3.y + H0 + 0.05, _v3.z, b.quaternion);
+    this.position.set(_v3.x, _v3.y, _v3.z);
+    this._px = _v3.x; this._pz = _v3.z; this._peakY = _v3.y + H0 + 0.05;
+    if (down) this._startGetup();
+    else if (this._phase === GETUP) { this._phase = NORMAL; this.anim.in.getup = -1; this.anim.in.crouch = 0; this._syncGroup(); }
+    else this._syncGroup();
+    this.sys.game.events.emit('character:unstuck', { character: this, vehicle: v });
+    return true;
+  }
+
   _fixedRagdoll(h, b) {
     const sys = this.sys, p = b.position, v = b.velocity, w = b.angularVelocity;
     this._ragT += h;
@@ -836,7 +944,16 @@ class Character {
     if (this.alive) {
       // never stand up inside a car that stopped on top of the body
       if (((this._ragT > this._ragDur && calm) || this._ragT > this._ragDur + 3.5) && !sys.vehicleOver(p.x, p.y, p.z)) this._startGetup();
-    } else if ((this._ragT > 1.0 && calm) || this._ragT > 7) this._settle = true;
+    } else {
+      // a corpse still standing (wedged against a wall / car, balanced on the lower sphere): topple it, and if it
+      // will not go down, settle it anyway (_freezeDead lays an upright body flat)
+      const q = b.quaternion, upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+      if (upY > 0.7 && this._ragT > 0.6 && ws < 2) {
+        const a = this.yaw + Math.PI;
+        w.x += Math.cos(a) * 3.2; w.z -= Math.sin(a) * 3.2;
+      }
+      if ((this._ragT > 1.0 && calm) || this._ragT > 7 || (upY > 0.6 && this._ragT > 2.5)) this._settle = true;
+    }
     this._px = p.x; this._pz = p.z;
   }
 
@@ -1148,13 +1265,15 @@ class Character {
     if (this._climbT >= P.dur) this._endClimb(b);
   }
 
-  _endClimb(b) {
+  /** finish = false (knocked down / pulled into a car mid-climb): let go where the body is now instead of popping
+   *  it up onto the ledge. */
+  _endClimb(b, finish = true) {
     if (this._climbT < 0) return;
     this._climbT = -1;
-    if (b && this._c1.x === this._c1.x) this.sys.physics.setPose(b, this._c1.x, this._c1.y + H0, this._c1.z, b.quaternion);
+    if (finish && b && this._c1.x === this._c1.x) this.sys.physics.setPose(b, this._c1.x, this._c1.y + H0, this._c1.z, b.quaternion);
     if (this.swimming) this._setSwim(false);
-    this.onGround = true;
-    this._peakY = this._c1.y + H0;
+    this.onGround = finish;
+    if (finish) this._peakY = this._c1.y + H0;       // (an abort keeps the caller's / the climb's fall reference)
     this._cl.plat = null;
     const I = this.anim.in; I.getup = -1; I.crouch = 0; I.climb = -1; I.ledge = null;
     this._setMask();
@@ -1209,25 +1328,27 @@ class Character {
     const d2 = dx * dx + dy * dy + dz * dz;
     const hide = d2 > lodFar * lodFar;
     if (hide !== this._lodHidden) { this._lodHidden = hide; this.group.visible = this._visible && !hide; }
-    if (!this.group.visible) { this._adt = 0; this._adist = 0; this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }
+    // a hidden PLAYER (scope view, camera squeezed against a wall) keeps animating: weapon hold, bolt / reload timers
+    if (!this.group.visible && this.kind !== 'player') { this._adt = 0; this._adist = 0; this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }
     if (this.skin) {
       // realistic skin near, procedural body far (hysteresis ±10 %)
       const near = _skinOn && (this.kind === 'player' || d2 < _skinNear2 * (this._skinNear ? 1.21 : 1));
       if (near !== this._skinNear) { this._skinNear = near; this.skin.setNear(near); }
       if (near) _skinned++;
     }
-    if (this._phase === DEAD && this._deadT > 1.6) return false;           // settled corpse: pose is final
+    if (this._phase === DEAD && this._deadT > 1.6 && this._deadAnim > 1.2) return false;   // settled corpse: pose is final (once the limp pose was really animated, not when it died off-screen)
     _sphere.center.set(this.position.x, this.position.y + 0.9, this.position.z); _sphere.radius = 1.5;
-    if (!_frustum.intersectsSphere(_sphere) || (_cull && d2 > 400 && _cull.isOccluded(this.group))) { if (this._adt > 0.25) { this._adt = 0.25; this._adist = 0; } return false; }
+    if (!_frustum.intersectsSphere(_sphere) || (_cull && d2 > 400 && _cull.isOccluded(this.group))) { if (this._adt > 0.25) { this._adt = 0.25; this._adist = 0; } this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }   // (fresh rates: no lean twitch when it comes back into view)
     const every = (d2 < _full2 || this.kind === 'player') ? 1 : d2 < _half2 ? 2 : d2 < _freeze2 ? 4 : 16;
     if (every > 1 && (frame + this.id) % every !== 0) return false;
 
     const adt = Math.min(this._adt, 0.12);
+    const rdt = this._adt;          // rates over the real elapsed time (throttled characters skip frames)
     I.speed = this.speed;
     I.dist = seatedOrDown ? 0 : this._adist;
     I.moveRel = this.speed > 0.25 ? Math.atan2(rvx * cy - rvz * sy, fwd) : 0;
-    I.turnRate = adt > 0 ? clamp(angleDelta(this._prevYaw, this.yaw) / adt, -12, 12) : 0;
-    I.accel = adt > 0 ? clamp((fwd - this._prevFwd) / adt, -40, 40) : 0;
+    I.turnRate = rdt > 0 ? clamp(angleDelta(this._prevYaw, this.yaw) / rdt, -12, 12) : 0;
+    I.accel = rdt > 0 ? clamp((fwd - this._prevFwd) / rdt, -40, 40) : 0;
     I.onGround = this.onGround || !!v;
     I.swim = this.swimming && this._climbT < 0 && this._phase === NORMAL;
     I.climb = -1; I.ledge = null;
@@ -1248,7 +1369,16 @@ class Character {
       const vd = v.def;   // vehicleDefs riderPose: astride two-wheelers / jet ski ('ride'), else the car poses
       I.pose = vd && vd.riderPose ? vd.riderPose : this.seat === 0 ? 'drive' : 'passenger';
       I.steer = v.controls ? num(v.controls.steer) : 0;
-    } else I.pose = this._pose;
+      // handlebar grips (bikes / scooter / jet ski model anchors.bars = right-half grip, vehicle-local): driver only
+      const bars = this.seat === 0 && v.group && v.model && v.model.anchors ? v.model.anchors.bars : null;
+      if (bars) {
+        const g = this._grips || (this._grips = { L: new THREE.Vector3(), R: new THREE.Vector3(), frame: null });
+        const hx = Math.abs(bars.x) * 0.9;
+        g.L.set(hx, bars.y, bars.z); g.R.set(-hx, bars.y, bars.z); g.frame = v.group;
+        I.grips = g;
+      } else I.grips = null;
+    } else { I.pose = this._pose; I.grips = null; }
+    I.speak = this._speaking === true;
     const lk = this._look;
     if (lk && this.alive) {
       const lx = num(lk.x) - this.position.x, lz = num(lk.z) - this.position.z;
@@ -1258,6 +1388,7 @@ class Character {
     } else I.lookYaw = null;
     I.gear = this.gearPose || (v && v.gearPose) || null;     // gear.js pose layer (characterAnimGear.js)
     this.anim.update(adt);
+    if (!this.alive) this._deadAnim = (this._deadAnim || 0) + adt; else this._deadAnim = 0;
     if (v && this._fitT < 1.8) { this._fitT += adt; if (this._fitT > 0.6) this._seatFeedback(v); }
     this._adt = 0; this._adist = 0; this._prevYaw = this.yaw; this._prevFwd = fwd;
 
@@ -1509,6 +1640,75 @@ export function createCharacters(game) {
       return false;
     },
 
+    /**
+     * The vehicle whose collision boxes hold a standing body with feet point (x, y, z) inside / under them (not on the
+     * roof), else null. Box shapes in the vehicle body's own frame, so tilted / flipped cars count correctly.
+     */
+    vehicleTrapping(x, y, z, ignore) {
+      const vl = game.vehicles && !game.vehicles.isStub ? game.vehicles.list : null;
+      if (!Array.isArray(vl)) return null;
+      for (let i = 0; i < vl.length; i++) {
+        const v = vl[i], b = v && v.body;
+        if (!b || v === ignore || !b.shapes || !b.shapes.length || !b.world) continue;
+        const dx = x - b.position.x, dz = z - b.position.z, R = num(v.def && v.def.length, 6) * 0.5 + 1.5;
+        if (dx * dx + dz * dz > R * R || Math.abs(y - b.position.y) > 4) continue;
+        _tp.set(x, y + 0.35, z);
+        b.pointToLocalFrame(_tp, _tl);
+        for (let k = 0; k < b.shapes.length; k++) {
+          const he = b.shapes[k].halfExtents, o = b.shapeOffsets[k];
+          if (!he || !o) continue;
+          const lx = _tl.x - o.x, ly = _tl.y - o.y, lz = _tl.z - o.z;
+          if (Math.abs(lx) < he.x - 0.02 && Math.abs(lz) < he.z - 0.02 && ly < he.y - 0.1 && ly > -he.y - 1.35) return v;
+        }
+      }
+      return null;
+    },
+
+    /**
+     * Nearest free standing spot beside vehicle v for a body at feet point (x, y, z) → out (feet point); the roof when
+     * both sides and both ends are blocked. Returns false only without a vehicle body.
+     */
+    vehicleEscape(v, x, y, z, out) {
+      const b = v && v.body;
+      if (!b || !b.shapes) return false;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = -Infinity;
+      for (let k = 0; k < b.shapes.length; k++) {
+        const he = b.shapes[k].halfExtents, o = b.shapeOffsets[k];
+        if (!he || !o) continue;
+        x0 = Math.min(x0, o.x - he.x); x1 = Math.max(x1, o.x + he.x);
+        z0 = Math.min(z0, o.z - he.z); z1 = Math.max(z1, o.z + he.z); top = Math.max(top, o.y + he.y);
+      }
+      if (!(x1 > x0)) return false;
+      _tp.set(x, y + 0.35, z); b.pointToLocalFrame(_tp, _tl);
+      const lx = clamp(_tl.x, x0 + 0.3, x1 - 0.3), lz = clamp(_tl.z, z0 + 0.3, z1 - 0.3), ly = _tl.y;
+      // candidates: both sides (nearest first), then both ends; 0.65 m clear of the box
+      const C = _esc;
+      C[0] = x1 + 0.65; C[1] = lz; C[2] = x0 - 0.65; C[3] = lz;
+      if (_tl.x - x0 < x1 - _tl.x) { C[0] = x0 - 0.65; C[2] = x1 + 0.65; }
+      C[4] = lx; C[5] = z1 + 0.7; C[6] = lx; C[7] = z0 - 0.7;
+      if (_tl.z - z0 < z1 - _tl.z) { C[5] = z0 - 0.7; C[7] = z1 + 0.7; }
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < 4; k++) {
+          // pass 1: the same candidates farther out (a wall / another car right beside)
+          const ex = pass && k < 2 ? Math.sign(C[k * 2] - (x0 + x1) * 0.5) * 0.9 : 0, ez = pass && k >= 2 ? Math.sign(C[k * 2 + 1] - (z0 + z1) * 0.5) * 0.9 : 0;
+          _tl.set(C[k * 2] + ex, ly, C[k * 2 + 1] + ez);
+          b.pointToWorldFrame(_tl, _tp);
+          const sx = _tp.x, sz = _tp.z;
+          const gy = sys.floorAt(sx, y + 1.6, sz, b);
+          if (Math.abs(gy - y) > 1.6) continue;                                        // a drop / a ledge
+          if (sys.ray(sx, gy + 0.25, sz, sx, gy + 1.8, sz, b)) continue;               // no head room
+          if (sys.ray(x, gy + 1.0, z, sx, gy + 1.0, sz, b)) continue;                  // a wall / car between
+          if (sys.vehicleTrapping(sx, gy, sz, null)) continue;                           // inside / under another car
+          out.set(sx, gy, sz);
+          return true;
+        }
+      }
+      // all round blocked: climb out onto the roof
+      _tl.set((x0 + x1) * 0.5, top + 0.05, (z0 + z1) * 0.5); b.pointToWorldFrame(_tl, _tp);
+      out.set(_tp.x, sys.floorAt(_tp.x, _tp.y + 1.5, _tp.z, null), _tp.z);
+      return true;
+    },
+
     sound(name, c, volume) {
       const a = game.audio;
       if (!a || a.isStub || c._lodHidden) return;
@@ -1527,6 +1727,7 @@ export function createCharacters(game) {
   const _camPos = new THREE.Vector3();
   const _sp = new THREE.Vector3(), _wp = new THREE.Vector3(), _ax = new THREE.Vector3(), _cimp = new CANNON.Vec3(), _crel = new CANNON.Vec3();
   const _fxo = { position: _sp, count: 4, scale: 1 };
+  const _tp = new CANNON.Vec3(), _tl = new CANNON.Vec3(), _esc = [0, 0, 0, 0, 0, 0, 0, 0];
   const SHORE_R = [5, 9, 14, 22, 32, 46, 64, 90, 125, 160];
 
   /**
@@ -1628,7 +1829,7 @@ export function createCharacters(game) {
       if (c.vehicle !== vehicle) continue;
       const p = _v2.copy(c.position);
       c._leaveSeat();
-      c.position.set(p.x, sys.groundAt(p.x, p.z), p.z);
+      c.position.set(p.x, sys.floorAt(p.x, p.y + 1.2, p.z, vehicle.body || null), p.z);     // bridge decks count (not the sea below)
       if (c._physics) c._addBody();
       c._syncGroup();
     }

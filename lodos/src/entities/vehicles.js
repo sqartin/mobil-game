@@ -49,6 +49,7 @@ import { BoatSim } from './boatPhysics.js';
 import { loadVehicleAssets } from './vehicleModelExtra.js';
 import { resetVehicleType } from './vehicleModels.js';
 import { setPaintShading, setPaintSheen } from './vehicleModelMaterials.js';
+import { GROUPS } from '../core/config.js';
 import { createMarina } from './vehicleMarina.js';
 import { createBoatWake } from '../fx/boatWake.js';
 import { createVehicleGlow } from '../fx/vehicleGlow.js';
@@ -78,11 +79,13 @@ const CHARACTER_KINDS = { player: 1, ped: 1, npc: 1, cop: 1 };
 const SINK_DEPTH = 1.2, EJECT_AFTER = 0.5, WRECK_AFTER = 2.5;
 const WATER_INFO = { type: 'water', source: null };
 const BIKE_THROW = 8.5;         // m/s impact that throws a rider off a two-wheeler
+const BIKE_POLE_THROW = 8;      // m/s of speed lost on a static obstacle (pole, post, wall) that throws the player off
 const BIKE_LEAN_MAX = 0.8;      // rad
 const _qLean = new THREE.Quaternion(), _zAxis = new THREE.Vector3(0, 0, 1);
 const _cv = new CANNON.Vec3(), _cw = new CANNON.Vec3();
 
 const _v = new THREE.Vector3();
+const _bdA = new THREE.Vector3(), _bdB = new THREE.Vector3(), _bdRay = { mask: GROUPS.STATIC };   // boat exit spot checks
 const _p = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -91,6 +94,28 @@ const _imp = new CANNON.Vec3();
 const _fxo = { position: _p, velocity: undefined, normal: undefined, count: 1, scale: 1 };
 const _emo = { position: _p, rate: 0, scale: 1 };
 const _auo = { position: _p, volume: 1, pitch: 1 };
+
+// Impact sound (point already in _p). Strength = normal impact speed (m/s):
+//   < CRASH_MIN nothing (resting / grazing contacts), < 4 soft 'crash_bump', < 9 small, < 16 medium, else big
+//   (metal crunch + thud + glass); volume and pitch follow the strength. Cooldown per vehicle (CRASH_COOL) unless
+//   the new hit is clearly harder — so a scrape or a burst of contacts doesn't machine-gun — and both cars of one
+//   collision report it: a hit right next to one just played (same moment, < 5 m) is not played twice.
+const CRASH_MIN = 1.5, CRASH_COOL = 0.32;
+const _lastCrash = { t: -1, x: 0, z: 0, s: 0 };
+function crashSound(v, game, now, speed, otherEntity) {
+  if (speed < CRASH_MIN) return;
+  if (otherEntity && CHARACTER_KINDS[otherEntity.kind]) speed = Math.min(speed, 3.9);      // a person: a dull thump
+  if (now - v._sndT < CRASH_COOL && speed < v._sndS * 1.6) return;
+  const L = _lastCrash, dx = _p.x - L.x, dz = _p.z - L.z;
+  if (now - L.t < 0.1 && dx * dx + dz * dz < 25 && speed < L.s * 1.6) return;
+  v._sndT = now; v._sndS = speed;
+  L.t = now; L.x = _p.x; L.z = _p.z; L.s = speed;
+  const name = speed < 4 ? 'crash_bump' : speed < 9 ? 'crash_small' : speed < 16 ? 'crash_medium' : 'crash_big';
+  _auo.volume = speed < 4 ? 0.25 + (speed - CRASH_MIN) * 0.14 : clamp(0.45 + speed / 26, 0.45, 1.15);
+  _auo.pitch = clamp(1.08 - speed / 120, 0.86, 1.06) * (v.body.mass > 2500 ? 0.88 : 1);
+  game.audio.play(name, _auo);
+  _auo.pitch = 1;
+}
 const _lights = { head: 0, brake: 0, reverse: 0, indicatorL: 0, indicatorR: 0, siren: false, time: 0 };
 const _engine = { rpm: 0, throttle: 0, speed: 0, gear: 1, slip: 0, onGround: true };
 const _blast = [];
@@ -378,6 +403,7 @@ class Vehicle {
     const rider = !!(this.driver && this.driver.isTrafficDriver && this.alive);
     if (rider !== this._riderShown) { this._riderShown = rider; this.model.setRider?.(rider); }
     if (this.isBike && this._throwT > 0) this._throwT -= dt;
+    if (this.isBike) this._poleThrowCheck(dt);
 
     this._updateAudio(asleep);
     if (this.isBoat) { if (this._near && !asleep) this._boatFx(dt, sys); }
@@ -560,7 +586,8 @@ class Vehicle {
     ev.point.copy(info.point); ev.normal.copy(info.normal);
 
     // a rail car that gets rammed becomes a real physics object for this very impact
-    if (this.mode === 'kinematic' && this.railKnockout && speed > 3 && other && other.type === DYNAMIC && other.mass > 250) this.setMode('physics');
+    // (any real bump by another dynamic vehicle: a kinematic car has infinite mass and would keep driving into it)
+    if (this.mode === 'kinematic' && this.railKnockout && speed > (other && other._vehHull ? 1 : 3) && other && other.type === DYNAMIC && other.mass > 250) this.setMode('physics');
     game.events.emit('vehicle:collision', ev);
 
     const now = game.time.elapsed;
@@ -568,19 +595,18 @@ class Vehicle {
     if (feedback) {
       this._hitT = now;
       _p.copy(ev.point);
-      _auo.volume = clamp(0.35 + speed / 18, 0, 1); _auo.pitch = 1;
-      game.audio.play(speed < 6 ? 'crash_small' : speed < 14 ? 'crash_medium' : 'crash_big', _auo);
+      crashSound(this, game, now, speed, otherEntity);
       const v = this.body.velocity;
       const vn = v.x * ev.normal.x + v.y * ev.normal.y + v.z * ev.normal.z;
       const scrape = Math.sqrt(Math.max(0, v.x * v.x + v.y * v.y + v.z * v.z - vn * vn));
       if (speed > 3 || scrape > 7) {
         _vel.set(v.x, v.y, v.z).multiplyScalar(0.4);
         this._emit('sparks', Math.min(14, 3 + Math.floor(speed * 0.6 + scrape * 0.3)), 1, _vel, ev.normal);
-        if (scrape > 7 && speed < 6) game.audio.play('metal_scrape', _auo);
+        if (scrape > 7 && speed < 6) { _auo.volume = clamp(0.25 + scrape / 40, 0.25, 0.8); game.audio.play('metal_scrape', _auo); }
       }
       if (speed > 9) {
         this._emit('debris', Math.min(10, 2 + Math.floor(speed * 0.4)), 1, _vel, ev.normal);
-        if (speed > 12) { this._emit('glass', 8, 1, _vel, ev.normal); game.audio.play('glass', _auo); }
+        if (speed > 12) { this._emit('glass', 8, 1, _vel, ev.normal); if (speed > 20) { _auo.volume = 0.7; game.audio.play('glass', _auo); } }   // crash_medium / big carry their own glass layer
       }
       if (this.isPlayerVehicle && speed > 4) {
         game.cameraRig.shake(clamp(speed / 26, 0.12, 1), 0.2 + clamp(speed / 40, 0, 0.45));
@@ -589,6 +615,14 @@ class Vehicle {
     }
 
     if (this.isBike && speed > (this.def.throwSpeed || BIKE_THROW) * (this.throwMul > 0 ? this.throwMul : 1) && this._throwT <= 0 && this.driver && !(otherEntity && CHARACTER_KINDS[otherEntity.kind])) this._throwRider(speed, ev.normal);
+    // player's bike into a pole / post / wall (static, side-on contact): the normal impact speed of a thin pole hit
+    // under-reports the crash, so _poleThrowCheck (update) compares the speed lost over the next moment instead
+    else if (this.isBike && this.isPlayerVehicle && this.driver && this._throwT <= 0 && other && Math.abs(ev.normal.y) < 0.6
+      && (other.type === STATIC || (otherEntity && otherEntity.kind === 'prop'))) {
+      if (!(this._poleT > 0)) { this._poleV0 = this._prevHs || 0; this._poleImp = 0; (this._poleN || (this._poleN = new THREE.Vector3())).copy(ev.normal); }
+      this._poleImp = Math.max(this._poleImp || 0, speed);
+      this._poleT = 0.2;
+    }
 
     if (speed > HIT_MIN_SPEED && this.alive) {
       let k = 1;
@@ -603,6 +637,23 @@ class Vehicle {
       else { this._dmgT = now; this._dmgLast = dmg; }
       if (dmg > 0) this.takeDamage(dmg, hit);
     }
+  }
+
+  /** Per frame (bikes): throw the player off when a static hit (see _onCollide) took > BIKE_POLE_THROW m/s off the bike. */
+  _poleThrowCheck(dt) {
+    const bv = this.body && this.body.velocity, hs = bv ? Math.hypot(num(bv.x), num(bv.z)) : 0;
+    if (this._poleT > 0) {
+      this._poleT -= dt;
+      const rig = this._sys.game.cameraRig, mul = this.throwMul > 0 ? 1 + (this.throwMul - 1) * 0.5 : 1;
+      // speed lost on the obstacle, or a hard normal impact that also cost real speed (a kerb hop costs almost none)
+      const drop = (this._poleV0 || 0) - hs, thr = BIKE_POLE_THROW * mul;
+      const lost = drop > 0.35 * thr ? Math.max(drop, this._poleImp || 0) : drop;
+      if (lost > thr &&this._throwT <= 0 && this.driver && this.isPlayerVehicle && !(rig && rig.isCinematic)) {
+        this._poleT = 0;
+        this._throwRider(Math.max(this._poleV0 || 0, lost), this._poleN);
+      }
+    }
+    this._prevHs = hs;
   }
 
   /** Hard crash on a two-wheeler: every occupant comes off and tumbles (the player through the player module). */
@@ -796,7 +847,18 @@ class Vehicle {
           if (!dry && typeof w.heightAt === 'function') dry = num(w.heightAt(x, z), -9) > -0.2;    // decks (piers) sit at y = 0
           // (y one metre above the deck: the exit check ray from the seat must clear the quay edge; the character
           // drops onto the floor below the point)
-          if (dry) return out.set(x, num(w.heightAt ? w.heightAt(x, z) : 0) + 1, z);
+          if (dry) {
+            const gy = num(w.heightAt ? w.heightAt(x, z) : 0);
+            // nothing solid between the hull and the spot at chest height (above railings): never step into a yalı,
+            // kiosk or quay building
+            const phys = this._sys.game.physics;
+            if (phys && typeof phys.raycast === 'function') {
+              _bdA.set(p.x + c * lx * hw + s * lz * hl, gy + 1.6, p.z - s * lx * hw + c * lz * hl);
+              _bdB.set(x, gy + 1.6, z);
+              if (phys.raycast(_bdA, _bdB, _bdRay)) continue;
+            }
+            return out.set(x, gy + 1, z);
+          }
         }
       }
     }
@@ -939,6 +1001,9 @@ export function createVehicles(game) {
     despawn(vehicle) {
       const i = list.indexOf(vehicle);
       if (i < 0) return;
+      // the player sitting in it gets out first (else the player system keeps driving a car that no longer exists)
+      const pl = game.player;
+      if (pl && pl.vehicle === vehicle && typeof pl.exitVehicle === 'function') { try { pl.exitVehicle({ instant: true, silent: true }); } catch (err) { /* gone */ } }
       list.splice(i, 1);
       vehicle._dispose();
       game.events.emit('vehicle:despawned', { vehicle });

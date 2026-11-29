@@ -22,6 +22,7 @@
 // Tests      every goal carries a `solve` used by game.missions.debug (see missions.js).
 import { createActors } from './actors.js';
 import { installCutscenes } from './cutscene.js';
+import { installStoryUI } from './storyUI.js';
 
 export class MissionAbort extends Error {
   constructor(kind, reason) { super(reason || kind); this.kind = kind; this.reason = reason || ''; this.isMissionAbort = true; }
@@ -32,6 +33,7 @@ const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const noop = () => {};
 const quiet = (p) => { p.catch(noop); return p; };
 const NO_HUD = { setVisible: noop, setObjective: noop, setTimer: noop, setCounter: noop };
+const VEHICLE_LOST = 'Araç kullanılamaz hâle geldi.';
 
 export function createContext(game, def, opts) {
   const pilot = opts.pilot;
@@ -64,6 +66,22 @@ export function createContext(game, def, opts) {
     if (err && err.kind === 'fail' && m._onFail) m._onFail(err);
   }
   function fail(reason) { end(new MissionAbort('fail', reason || 'Görev başarısız.')); }
+  /** A car spawned on top of another one (a mission car the player kept and parked here, his garage car …) or on the
+   *  player blows both into the air: slide the spot along its heading (±6 m, ±12 m) to the first free place. */
+  function freeSpot(p) {
+    const vs = sys('vehicles'), list = vs && Array.isArray(vs.list) ? vs.list : [];
+    const fx = Math.sin(num(p.yaw)), fz = Math.cos(num(p.yaw)), pp = player.position;
+    const busy = (x, z) => {
+      if (pp && Math.hypot(pp.x - x, pp.z - z) < 2.6 && !player.inVehicle) return true;
+      for (const v of list) if (v && v.alive !== false && v.position && Math.hypot(v.position.x - x, v.position.z - z) < 4.6) return true;
+      return false;
+    };
+    for (const k of [0, 6, -6, 12, -12]) {
+      const x = p.x + fx * k, z = p.z + fz * k;
+      if (!busy(x, z)) return k === 0 ? p : { ...p, x, z };
+    }
+    return p;
+  }
 
   // ------------------------------------------------------------------ geometry
   function groundY(x, z) {
@@ -129,7 +147,7 @@ export function createContext(game, def, opts) {
     const isEntity = !!(target && target.position);
     const p = isEntity ? null : point(target);
     const h = { blip: null, marker: null, remove() { if (h.blip) safe(() => h.blip.remove()); if (h.marker) safe(() => h.marker.remove()); h.blip = h.marker = null; const i = handles.indexOf(h); if (i >= 0) handles.splice(i, 1); } };
-    if (ui && ui.blips) h.blip = safe(() => ui.blips.add({ target: isEntity ? target : { x: p.x, z: p.z }, type: o.type || 'objective', color: o.color, label: o.label, route: o.route !== false && !isEntity, tag: 'mission' })) || null;
+    if (ui && ui.blips) h.blip = safe(() => ui.blips.add({ target: isEntity ? target : { x: p.x, z: p.z }, type: o.type || 'objective', color: o.color, label: o.label, route: o.route !== undefined ? !!o.route : (o.type !== 'enemy'), tag: 'mission' })) || null;
     const type = o.marker === undefined ? (isEntity ? 'arrow' : 'beacon') : o.marker;
     if (markers && type) {
       const spec = { type, color: o.color, radius: o.radius || 3, tag: 'mission', height: o.height };
@@ -188,6 +206,7 @@ export function createContext(game, def, opts) {
       const need = o.inVehicle && o.inVehicle !== true ? o.inVehicle : null;
       let warned = 0;
       const done = () => {
+        if (need && need.alive === false && player.vehicle !== need) { fail(VEHICLE_LOST); return false; }   // never wait for a wreck
         if (dist(player.position, target) > radius) return false;
         if (o.onFoot && player.inVehicle) return false;
         if (o.inVehicle && !player.inVehicle) return false;
@@ -209,13 +228,18 @@ export function createContext(game, def, opts) {
     enter(vehicle, text) {
       const h = blip(vehicle, { type: 'vehicle', marker: 'arrow', height: num(vehicle.def && vehicle.def.height, 1.5) + 0.9 });
       if (text) m.objective(text);
-      return waiter(() => player.vehicle === vehicle, () => seatPlayer(vehicle), 'goal').then(() => h.remove());
+      const done = () => {
+        if (player.vehicle === vehicle) return true;
+        if (vehicle.alive === false) fail(VEHICLE_LOST);      // blown up / sunk before the player got in: no soft-lock
+        return false;
+      };
+      return waiter(done, () => seatPlayer(vehicle), 'goal').then(() => h.remove());
     },
     // ---- world
     spawnVehicle(type, where, o = {}) {
       const vs = sys('vehicles');
       if (!vs) throw new MissionAbort('fail', 'Araç sistemi hazır değil.');
-      const p = point(where), pos = { x: p.x, y: groundY(p.x, p.z), z: p.z };
+      const p = freeSpot(point(where)), pos = { x: p.x, y: groundY(p.x, p.z), z: p.z };
       const tr = sys('traffic'); if (tr) safe(() => tr.clearArea(pos, 7));
       const v = vs.spawn(type, { position: [p.x, pos.y + 0.6, p.z], yaw: num(o.yaw, p.yaw), color: o.color, mode: o.mode || 'parked', plate: o.plate });
       if (!v) throw new MissionAbort('fail', 'Araç yerleştirilemedi.');
@@ -263,13 +287,18 @@ export function createContext(game, def, opts) {
       return pk;
     },
     setTime(h, pause) {
-      const sky = sys('sky'); if (!sky) return;
+      const sky = sys('sky'); if (!sky || ended) return;
       safe(() => sky.setTime(h));
       if (pause !== undefined) { if (saved.timePaused === undefined) saved.timePaused = !!sky.timePaused; safe(() => sky.setTimePaused(!!pause)); }
     },
-    setWeather(type, sec) { const sky = sys('sky'); if (sky) safe(() => sky.setWeather(type, sec === undefined ? 8 : sec)); },
+    setWeather(type, sec) {
+      const sky = sys('sky'); if (!sky || ended) return;
+      if (saved.weather === undefined) saved.weather = typeof sky.weather === 'string' ? sky.weather : 'clear';
+      safe(() => sky.setWeather(type, sec === undefined ? 8 : sec));
+    },
     density(traffic, peds) {
       const tr = sys('traffic'), pd = sys('peds');
+      if (ended) return;
       if (tr && typeof traffic === 'number') { if (saved.traffic === undefined) saved.traffic = num(tr.density, 1); safe(() => tr.setDensity(traffic)); }
       if (pd && typeof peds === 'number') { if (saved.peds === undefined) saved.peds = num(pd.density, 1); safe(() => pd.setDensity(peds)); }
     },
@@ -278,9 +307,9 @@ export function createContext(game, def, opts) {
       get level() { const w = sys('wanted'); return w ? num(w.level) : 0; },
       get state() { const w = sys('wanted'); return w ? w.state : 'none'; },
       set(n) { const w = sys('wanted'); if (w) safe(() => { w.lock(false); w.setLevel(n); }); },
-      lock(b) { const w = sys('wanted'); if (w) safe(() => w.lock(!!b)); },
-      cap(n) { const w = sys('wanted'); if (w) { if (saved.maxLevel === undefined) saved.maxLevel = num(w.maxLevel, 5); w.maxLevel = n; } },
-      suppress(b) { const w = sys('wanted'); if (w) { if (saved.suppressed === undefined) saved.suppressed = !!w.suppressed; w.suppressed = !!b; } },
+      lock(b) { const w = sys('wanted'); if (w && !ended) safe(() => w.lock(!!b)); },
+      cap(n) { const w = sys('wanted'); if (w && !ended) { if (saved.maxLevel === undefined) saved.maxLevel = num(w.maxLevel, 5); w.maxLevel = n; } },
+      suppress(b) { const w = sys('wanted'); if (w && !ended) { if (saved.suppressed === undefined) saved.suppressed = !!w.suppressed; w.suppressed = !!b; } },
       clear() { const w = sys('wanted'); if (w) safe(() => { w.lock(false); w.clear(); }); },
       untilClear() {
         if (!sys('wanted')) return m.wait(4);
@@ -320,7 +349,8 @@ export function createContext(game, def, opts) {
     /** Test pilot: run the debug shortcut of every pending goal. Returns how many goals were pushed. */
     _solve() {
       let n = 0;
-      for (const w of waiters.slice()) if (w.solve && !ended) { try { w.solve(); n++; } catch (err) { if (game._report) game._report('missions', 'debug.solve', err); } }
+      // pilot.watch (review runs): only gameplay goals are pushed; cutscenes, cards and waits play at their real length
+      for (const w of waiters.slice()) if (w.solve && !ended && !(pilot.watch && w.kind !== 'goal')) { try { w.solve(); n++; } catch (err) { if (game._report) game._report('missions', 'debug.solve', err); } }
       return n;
     },
     _pending() { return waiters.map((w) => w.kind); },
@@ -331,6 +361,8 @@ export function createContext(game, def, opts) {
     _cleanup(keepPlayerVehicle) {
       if (!ended) end(new MissionAbort('abort', ''));
       let kept = null;
+      // money paid out mid-mission (m.bonus) is only earned by passing: a fail / abort / retry takes it back
+      if (!keepPlayerVehicle && bonus !== 0) { const b = bonus; bonus = 0; safe(() => player.addMoney(-b)); }
       for (let i = cleanups.length - 1; i >= 0; i--) safe(cleanups[i]);
       cleanups.length = 0; tickers.length = 0; fails.length = 0;
       for (const t of timers.slice()) t.stop();
@@ -359,14 +391,17 @@ export function createContext(game, def, opts) {
       if (tr && saved.traffic !== undefined) safe(() => tr.setDensity(saved.traffic));
       if (pd && saved.peds !== undefined) safe(() => pd.setDensity(saved.peds));
       if (sky && saved.timePaused !== undefined) safe(() => sky.setTimePaused(saved.timePaused));
+      if (sky && saved.weather !== undefined) safe(() => sky.setWeather(saved.weather, 4));
       player.frozen = false;
       if (ui && lastFade > 0) safe(() => ui.fade(0, 0.4));
-      safe(() => game.audio.music(null));
+      safe(() => game.audio.music(game.mode === 'play' ? 'calm' : null));     // back to the free-roam score, not silence
       opts.reserved.clear();
       return kept;
     },
   };
 
   installCutscenes(m, { waiter, guard, quiet, sys, hud, pilot, safe, setFade: (a) => { lastFade = a; }, isEnded: () => !!ended });
+  m._flags = { ...(opts.flags || {}) };
+  installStoryUI(m, { waiter, quiet, sys, hud, pilot, safe, flags: m._flags });
   return m;
 }

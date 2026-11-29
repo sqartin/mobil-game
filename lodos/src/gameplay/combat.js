@@ -87,6 +87,9 @@ const _losOpts = { mask: GROUPS.STATIC };
 const _queryPos = new THREE.Vector3();
 const _hc = new THREE.Vector3();
 const _headHit = { body: null, entity: null, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0 };
+const _bodyHit = { body: null, entity: null, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0 };
+const _punchLos = { mask: GROUPS.STATIC };
+const BODY_R = 0.32, BODY_Y0 = 0.15, BODY_Y1 = 1.5;      // torso / legs capsule for characters without a physics body
 
 export function createCombat(game) {
   const _expEvt = { position: null, radius: 7, source: null }; // reused 'combat:explosion' payload
@@ -458,6 +461,7 @@ export function createCombat(game) {
         let hit = ray(origin, _end, _rayOpts);
         const head = headRay(owner, origin, _pd, hit ? hit.distance : w.range, hit ? hit.entity : null);
         if (head) hit = head;
+        else { const far = bodyRay(owner, origin, _pd, hit ? hit.distance : w.range); if (far) hit = far; }
         if (hit) {
           _end.copy(hit.point);
           resolveHit(owner, w, hit, w.damage * pelletScale, _pd, !!head);
@@ -569,6 +573,37 @@ export function createCombat(game) {
    * already hit may be up to 0.4 m further (the ray clipped its capsule just below the head). Returns the shared
    * _headHit or null.
    */
+  /** Far peds drop their physics body (ai/peds.js PHYS_R): test the shot against an upright capsule for those, so a
+   *  rifle / sniper body shot at range still lands. Characters that have a body are found by the raycast itself. */
+  function bodyRay(owner, o, d, maxDist) {
+    const chars = game.characters;
+    const list = chars && !chars.isStub ? chars.list : null;
+    if (!Array.isArray(list)) return null;
+    const hx = Math.hypot(d.x, d.z);
+    if (hx < 1e-4) return null;
+    let best = Infinity, found = null;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c === owner || c.body || c.alive === false || c.vehicle || !c.position) continue;
+      const px = c.position.x - o.x, pz = c.position.z - o.z;
+      // closest approach in the ground plane, then the entry point into the vertical cylinder
+      const tc = (px * d.x + pz * d.z) / (hx * hx);
+      if (tc <= 0) continue;
+      const qx = px - d.x * tc, qz = pz - d.z * tc, q2 = qx * qx + qz * qz;
+      if (q2 > BODY_R * BODY_R) continue;
+      const t = tc - Math.sqrt(BODY_R * BODY_R - q2) / hx;
+      if (t < 0.05 || t > maxDist || t >= best) continue;
+      const y = o.y + d.y * t - c.position.y;
+      if (y < BODY_Y0 || y > BODY_Y1) continue;
+      best = t; found = c;
+    }
+    if (!found) return null;
+    _bodyHit.point.copy(o).addScaledVector(d, best);
+    _bodyHit.normal.set(-d.x, 0, -d.z).normalize();
+    _bodyHit.distance = best; _bodyHit.entity = found; _bodyHit.body = null;
+    return _bodyHit;
+  }
+
   function headRay(owner, o, d, maxDist, hitEntity) {
     const chars = game.characters;
     const list = chars && !chars.isStub ? chars.list : null;
@@ -739,6 +774,9 @@ export function createCombat(game) {
       if (score < bestScore) { bestScore = score; best = e; }
     }
     if (!best) return;
+    // no punching through a wall / fence: chest-to-chest line of sight against static geometry
+    _mp.set(best.position.x, best.position.y + 1.1, best.position.z);
+    if (physics.raycast(_queryPos, _mp, _punchLos)) return;
     const w = WEAPONS.fist;
     const amount = (w.damageMin + game.rng.next() * (w.damageMax - w.damageMin)) * dmgMul;
     _mp.set(best.position.x, best.position.y + 1.35, best.position.z);

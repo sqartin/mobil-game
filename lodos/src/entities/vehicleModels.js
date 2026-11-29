@@ -441,6 +441,7 @@ export function buildVehicleModel(def, opts = {}) {
     headlights: A.headlights.map(vec), taillights: A.taillights.map(vec),
     exhaust: A.exhaust.map(vec), engine: vec(A.engine), siren: A.siren ? vec(A.siren) : null,
     seats: A.seats.map(vec), headroom: A.headroom.slice(),
+    bars: A.bars ? vec(A.bars) : null, pegs: A.pegs ? vec(A.pegs) : null,   // two-wheelers: rider's hands / feet
   };
 
   let headOn = false;
