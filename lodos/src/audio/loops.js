@@ -6,6 +6,7 @@
 //   LOOP_NAMES    contract list: siren horn skid rain fire alarm wind_rush
 //                 + prop_engine (light aircraft: 4-cylinder boxer firing + two-blade propeller "whup") and jet_engine
 //                 (turbine whine + exhaust roar), used by entities/aircraft.js (pitch = rpm, doppler for listeners outside)
+//                 + scrape (body sliding along a wall / another car, entities/vehicles.js; pitch = sliding speed factor)
 //   prerenderLoops() → Promise   renders every recipe once into a seamless looping AudioBuffer (wave 3: the live
 //                 voice is then one BufferSource whose playbackRate carries pitch / doppler instead of a 6-12 node
 //                 synth graph per voice); loopBuffer(name) → AudioBuffer|null once rendered
@@ -98,6 +99,29 @@ export const LOOPS = {
         pitch(v, t, tau) {
           const c = Math.min(2.5, Math.max(0.4, v));
           b1.frequency.setTargetAtTime(base[0] * c, t, tau); b2.frequency.setTargetAtTime(base[1] * c, t, tau); b3.frequency.setTargetAtTime(base[2] * c, t, tau);
+        },
+      };
+    },
+  },
+  // ------------------------------------------------------------------ body scraping along a wall / another car (vehicles.js)
+  // sheet metal grinding: noise through a few narrow panel resonances, stick-slip chatter, a gritty low layer;
+  // pitch = sliding speed factor (≈ 0.7 slow … 1.6 fast)
+  scrape: {
+    gain: 0.34, ref: 9, roll: 1.1, max: 100, cap: 2, reverb: 0.06, doppler: false,
+    build(p, out, rand) {
+      const am = p.gain(0.7, out);
+      const lfo = p.osc('sawtooth', 19 + rand() * 7); lfo.connect(p.gain(0.3, am.gain));
+      const white = p.noise('white'), pink = p.noise('pink');
+      const k = 0.9 + rand() * 0.2;
+      const base = [880 * k, 1630 * k, 2710 * k, 420 * k], q = [12, 16, 20, 5], g = [1.6, 1.1, 0.6, 1.2];
+      const bp = [];
+      for (let i = 0; i < 4; i++) { const f = p.filter('bandpass', base[i], q[i], p.gain(g[i], am)); (i < 3 ? white : pink).connect(f); bp.push(f); }
+      const grit = p.filter('lowpass', 260, 0.7, p.gain(0.9, am)); pink.connect(grit);
+      return {
+        pitch(v, t, tau) {
+          const c = Math.min(1.8, Math.max(0.5, v));
+          for (let i = 0; i < 4; i++) bp[i].frequency.setTargetAtTime(base[i] * c, t, tau);
+          lfo.frequency.setTargetAtTime(14 + 14 * c, t, tau);
         },
       };
     },
@@ -201,13 +225,14 @@ export const LOOPS = {
     },
   },
 };
-export const LOOP_NAMES = Object.freeze(['siren', 'horn', 'skid', 'rain', 'fire', 'alarm', 'wind_rush', 'prop_engine', 'jet_engine']);
+export const LOOP_NAMES = Object.freeze(['siren', 'horn', 'skid', 'rain', 'fire', 'alarm', 'wind_rush', 'prop_engine', 'jet_engine', 'scrape']);
 
 /** Offline render settings per loop (seconds = loop length; the siren / alarm lengths are whole contour periods). */
 const RENDER = {
   siren: { seconds: 9, sr: 32000, xfade: 0.25 },
   horn: { seconds: 2, sr: 32000, xfade: 0.3 },
   skid: { seconds: 2, sr: 32000, xfade: 0.3 },
+  scrape: { seconds: 2, sr: 32000, xfade: 0.3 },
   rain: { seconds: 4, sr: 22050, xfade: 0.4 },
   fire: { seconds: 4, sr: 22050, xfade: 0.5 },
   alarm: { seconds: 2, sr: 32000, xfade: 0.04 },

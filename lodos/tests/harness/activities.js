@@ -58,18 +58,18 @@ try {
 
   // races
   dbg.setDone(['eve_donus', 'ilk_teslimat', 'golge', 'kordon_gecesi']); await run(0.3);
-  check('races unlocked + shown', act.races.every((r) => r.unlocked) && tagged(game.markers.list, 'activity') === 9, tagged(game.markers.list, 'activity'));
+  // wave 3: the story-gated races keep their API but no longer place markers / map flags (gameplay/races.js has the open races)
+  check('races unlocked, no markers', act.races.every((r) => r.unlocked) && tagged(game.markers.list, 'activity') === 3, tagged(game.markers.list, 'activity'));
   money = player.money;
-  await goto('race_3', 40); await goto('race_3'); await run(1);
+  await goto('race_3', 40); await goto('race_3'); await run(1); act.startRace('race_3'); await run(1);
   check('race starts on the grid', missions.active && missions.current.id === 'race_3' && last.side === true, [missions.current, last]);
-  check('race markers hidden while racing', tagged(game.markers.list, 'activity') === 3, null);
   await run(2.2); await shot('race_countdown');
   dbg.autopilot(true, false); await run(200, () => last.n !== 'mission:started'); dbg.autopilot(false);
   check('race won: reward, best time, event', last.n === 'mission:passed' && last.reward === 900 && player.money === money + 900 && act.races[2].best > 0 && game.save.get('activities').races.race_3 > 0 && evs['activity:race'] === 1, [last, act.races[2]]);
   check('story progress untouched by a race', missions.progress.done.length === 4, missions.progress.done);
   await run(2);
-  check('race cleaned up', game.vehicles.list.filter((v) => v !== car).every((v) => v.driver === null || v.driver.kind === 'player') && tagged(game.markers.list, 'mission') === 0 && tagged(game.markers.list, 'activity') === 9, null);
-  await goto('race_1', 40); await goto('race_1'); await run(1);
+  check('race cleaned up', game.vehicles.list.filter((v) => v !== car).every((v) => v.driver === null || v.driver.kind === 'player') && tagged(game.markers.list, 'mission') === 0 && tagged(game.markers.list, 'activity') === 3, null);
+  await goto('race_1', 40); await goto('race_1'); await run(1); act.startRace('race_1'); await run(1);
   check('second race starts', missions.active && missions.current.id === 'race_1', missions.current);
   await run(400, () => last.n !== 'mission:started');
   check('race lost when a rival finishes first', last.n === 'mission:failed' && /İkincilik/.test(last.reason), last);

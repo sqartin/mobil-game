@@ -32,6 +32,7 @@ import { createStadium } from './gameplay/stadium.js';
 import { createFitness } from './gameplay/fitness.js';
 import { createGym } from './gameplay/gym.js';
 import { createGear } from './gameplay/gear.js';
+import { createTankGun } from './gameplay/tankGun.js';
 import { createCameraRig } from './core/camera.js';
 import { createCulling } from './core/culling.js';
 import { createLod } from './core/lod.js';
@@ -77,6 +78,7 @@ const FACTORIES = [
   ['fitness', createFitness],
   ['gym', createGym],
   ['gear', createGear],
+  ['tankGun', createTankGun],
   ['cameraRig', createCameraRig],
   ['lod', createLod],
   ['culling', createCulling],

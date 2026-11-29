@@ -12,6 +12,9 @@
 //                  sees it — the pilot pushes every 0.2 s, a coarser poll would miss the card and wait out its timeout
 //   picker         pick({ title, sub, items: [{ id, name, desc, meta, disabled }] }) → Promise<id|null>     (1–9 / tap, Esc = null)
 //   isPicking, dispose()
+// Touch: the full-screen #touch-layer (z 20) sits above #hud-layer, so the plates / card / picker are reached through a
+// high-priority touch zone (game.input.touch.addZone, registered lazily): the action plate and the nitro plate by their
+// rects (+ 8 px slop), the results card and the picker modally (any touch goes to them while they are open).
 import { injectCSS } from '../ui/theme.js';
 
 const PILOT_SHOW = 4;        // s of game time the results card stays up under the test pilot (pilotClose)
@@ -22,7 +25,7 @@ const CSS = `
   box-shadow: 0 0 0 1.5px var(--accent), 0 4px 14px rgba(0,0,0,.4); border-radius: var(--radius); overflow: hidden; touch-action: manipulation;
   font-family: var(--font-display); animation: ev-in .22s var(--ease) both; }
 #hud-layer .ev-act.on { display: flex; }
-#hud-layer .ev-act:active { transform: scale(.96); }
+#hud-layer .ev-act:active, #hud-layer .ev-act.tap { transform: scale(.96); }
 #hud-layer .ev-act .ev-k { flex: none; width: 2.6em; display: flex; align-items: center; justify-content: center; background: var(--accent);
   color: var(--accent-ink); font-weight: 800; font-size: 1em; letter-spacing: .02em; }
 #hud-layer .ev-act .ev-k svg { width: 58%; height: 58%; }
@@ -128,6 +131,7 @@ export function createEventUI(game) {
   const touch = () => !!(game.input && game.input.scheme === 'touch');
 
   function refresh() {
+    ensureZone();
     let best = null;
     for (const c of claims.values()) if (!best || (c.prio || 0) > (best.prio || 0)) best = c;
     if (pickDone || (resDone && !resCompact)) best = null;
@@ -169,6 +173,43 @@ export function createEventUI(game) {
     else if (c === 'KeyN' && nitroCb && game.mode === 'play' && !game.paused) nitroCb();
   }
   window.addEventListener('keydown', onKey, true);
+
+  // ---- touch: a high zone on the touch layer (it covers #hud-layer), registered once game.input.touch exists
+  const inRect = (el, cx, cy, pad) => { const b = el.getBoundingClientRect(); return b.width > 0 && cx >= b.left - pad && cx <= b.right + pad && cy >= b.top - pad && cy <= b.bottom + pad; };
+  const modal = () => !!pickDone || (!!resDone && !resCompact);
+  const zone = {
+    high: true,
+    hit(cx, cy) {
+      if (modal()) return true;
+      if (shown && act.classList.contains('on') && inRect(act, cx, cy, 8)) return true;
+      if (nitroCb && nitro.classList.contains('on') && inRect(nitro, cx, cy, 8)) return true;
+      return false;
+    },
+    down(id, cx, cy) {
+      if (pickDone) {
+        const lis = pick.querySelectorAll('li[data-i]');
+        for (let i = 0; i < lis.length; i++) if (inRect(lis[i], cx, cy, 2)) { choose(parseInt(lis[i].getAttribute('data-i'), 10)); return; }
+        const cancel = pick.querySelector('.ev-cancel');
+        if (cancel && inRect(cancel, cx, cy, 10)) choose(-1);
+        return;
+      }
+      if (resDone && !resCompact) { closeResults(); return; }
+      if (shown && act.classList.contains('on') && inRect(act, cx, cy, 8)) {
+        act.classList.add('tap'); setTimeout(() => act.classList.remove('tap'), 140);
+        try { if (game.input && typeof game.input.vibrate === 'function') game.input.vibrate(10); } catch (e) { /* optional */ }
+        press(); return;
+      }
+      if (nitroCb && inRect(nitro, cx, cy, 8)) nitroCb();
+    },
+    move() {}, up() {},
+  };
+  let offZone = null;
+  function ensureZone() {
+    if (offZone) return;
+    const t = game.input && game.input.touch;
+    if (t && typeof t.addZone === 'function') { try { offZone = t.addZone(zone) || null; } catch (e) { offZone = null; } }
+  }
+  ensureZone();
   const offScheme = game.events.on('input:scheme', () => { cache.k = null; refresh(); });
 
   function closeResults() {
@@ -256,11 +297,14 @@ export function createEventUI(game) {
     cancelPick() { choose(-1); },
     choose,
     update(dt) {
+      ensureZone();
       if (resDone && resT > 0 && performance.now() > resT) closeResults();
     },
     dispose() {
       window.removeEventListener('keydown', onKey, true);
       offScheme();
+      if (typeof offZone === 'function') { try { offZone(); } catch (e) { /* optional */ } }
+      offZone = null;
       for (const e of [act, nitro, race, res, pick]) e.remove();
     },
   };

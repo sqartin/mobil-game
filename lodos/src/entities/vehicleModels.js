@@ -12,7 +12,8 @@
 //     anchors: {                local-space THREE.Vector3 positions
 //       headlights: [L, R], taillights: [L, R], exhaust: [..], engine: Vector3 (smoke origin), siren: Vector3|null,
 //       seats: [Vector3] seat cushion points (hip contact; 0 = driver on +X, 1 = front passenger, 2.. rear) — added,
-//       headroom: [number] free height from each cushion point to the roof lining above the occupant's head }
+//       headroom: [number] free height from each cushion point to the roof lining above the occupant's head,
+//       bars / pegs: Vector3|null — two-wheelers: handlebar grip (±x) and footpeg points (vehicleRider.js hand IK) }
 //     setLights({ head: 0..1, brake: 0..1, reverse: 0..1, indicatorL: 0..1, indicatorR: 0..1, siren: bool, time: seconds })
 //     setColor(hex)             repaint
 //     setDamage(0..1)           visual wear / crumple
@@ -441,6 +442,7 @@ export function buildVehicleModel(def, opts = {}) {
     headlights: A.headlights.map(vec), taillights: A.taillights.map(vec),
     exhaust: A.exhaust.map(vec), engine: vec(A.engine), siren: A.siren ? vec(A.siren) : null,
     seats: A.seats.map(vec), headroom: A.headroom.slice(),
+    bars: A.bars ? vec(A.bars) : null, pegs: A.pegs ? vec(A.pegs) : null,     // two-wheelers: grip / footpeg anchors (vehicleRider.js)
   };
 
   let headOn = false;

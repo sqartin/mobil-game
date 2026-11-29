@@ -23,6 +23,14 @@
 //   sim.stepKinematic(h, speed, yawRate)   wheel spin / steer visuals while the body is driven on rails
 //   sim.setDynamic(bool)             DYNAMIC ↔ KINEMATIC with the tuned mass properties restored
 //   sim.dispose()
+//   SHAPE_DRIVE / SHAPE_VV (exports)  shape-level collision groups of the drive hull / the vehicle-vs-vehicle hull
+//                                    (handling.vvShapes): vehicles meet each other only through their vv hulls (wave 3)
+//   chassis material: own 'vehicleBody' material with per-step friction values (see bodyMaterial — cannon clamps the
+//   friction impulse per step), so walls / props / other cars are slid along instead of sticking
+//   sim.humanSteer (vehicles.js: player's vehicle without an aiDrivers brain) — steering (wave 3, cars, only then: AI
+//   drivers invert the plain model): handling.steer.lockPlus (+3°),
+//   steer.boost / quick raise the speed-sensitive lock and the rack rate at town speeds (fading out 12 → 28 m/s),
+//   tyre.frontGrip adds front grip below 6 m/s (fading out by 16 m/s)
 //   outputs: speed (signed m/s), rpm, gear, throttle, braking, wheelsOnGround, slip, steerAngle (+ = left),
 //            shifted (true for the step an upshift happened), lateralG, righting,
 //            per wheel (Float64Array[4], order FL FR RL RR): comp (m from rest, + = bump), spin (rad), omega (rad/s),
@@ -51,20 +59,74 @@ const MAX_SPEED = 135;          // m/s safety clamp
 const CCD_STEP = 0.5;           // travel per step (m) above which the continuous collision guard probes ahead
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// shape-level collision groups (cannon Shape.collisionFilterGroup / Mask; every other shape in the game keeps the
+// defaults group 1 / mask −1): SHAPE_DRIVE = drive hull, SHAPE_VV = vehicle-vs-vehicle hull
+export const SHAPE_DRIVE = 1 << 8, SHAPE_VV = 1 << 9;
+const _vvMat = new WeakMap();
+const _bodyMat = new WeakMap();
+/**
+ * Chassis material (wave 3). cannon-es clamps the friction IMPULSE of every contact point per step to μ·g·m_reduced —
+ * independent of how hard the bodies press together and NOT scaled by the step (an effective friction force of
+ * μ·g·m / h, 60× the intended one) — so the physics module's vehicle / ground 0.22 scrubbed 0.5-1 m/s per step off a car
+ * that merely grazed a wall: a 5° touch at 43 km/h stopped it dead ("sticky walls"), and cars stuck together after a
+ * light touch. The chassis gets its own material with friction values meant per step (0.004 → ≈ 0.06 m/s per contact
+ * point and step, a believable scrape); driving grip is the tyre model's job (the wheels are ray casts).
+ */
+function bodyMaterial(physics) {
+  let m = _bodyMat.get(physics.world);
+  if (!m) {
+    const M = physics.materials || {};
+    m = new CANNON.Material('vehicleBody');
+    const add = (o, friction, restitution) => { if (o) physics.world.addContactMaterial(new CANNON.ContactMaterial(m, o, { friction, restitution })); };
+    add(M.ground, 0.004, 0.08);           // walls, buildings, kerbs, a roof landing (ground material statics)
+    add(M.prop, 0.006, 0.1);
+    add(M.character, 0.05, 0);            // as before (physics.js vehicle / character)
+    add(M.vehicle, 0.006, 0.12);          // boats / aircraft / sandbox bodies on the old vehicle material
+    add(m, 0.006, 0.12);
+    _bodyMat.set(physics.world, m);
+  }
+  return m;
+}
+/** Contact material of the vehicle-vs-vehicle hulls (one per physics world). */
+function vvMaterial(physics) {
+  let m = _vvMat.get(physics.world);
+  if (!m) {
+    m = new CANNON.Material('vehicleHull');
+    physics.world.addContactMaterial(new CANNON.ContactMaterial(m, m, { friction: 0.005, restitution: 0.12, contactEquationStiffness: 4e7, contactEquationRelaxation: 3 }));
+    _vvMat.set(physics.world, m);
+  }
+  return m;
+}
 const num = (v) => (typeof v === 'number' && v === v ? v : 0);
 
 
 export class VehicleSim {
   constructor(physics, rays, def, handling, entity) {
+    this.entity = entity || null;
+    this.humanSteer = false;           // set by vehicles.js: the player steers it (no AI brain) → wave 3 turning pass
     this.physics = physics;
     this.rays = rays;
     this.def = def;
     this.H = handling;
     const H = handling;
 
-    const body = new CANNON.Body({ mass: H.mass, material: physics.materials.vehicle });
+    const body = new CANNON.Body({ mass: H.mass, material: bodyMaterial(physics) });
     for (const s of H.shapes) {
       body.addShape(new CANNON.Box(new CANNON.Vec3(s.half[0], s.half[1], s.half[2])), new CANNON.Vec3(s.offset[0], s.offset[1], s.offset[2]));
+    }
+    // vehicle-vs-vehicle hull (handling.vvShapes): shape-level filters split the contacts — the drive hull (box 0 above
+    // the bumper line, floor pan, cabin) meets the world (statics, props, characters, boats, aircraft) but never another
+    // vehicle; the vv hull (box 0 reaching down to the road) meets only other vehicles' vv hulls, through its own
+    // contact material (per-step friction, see bodyMaterial; little bounce; stiff): no wedging under / climbing onto a
+    // taller car, no gluing together after a light touch
+    if (H.vvShapes) {
+      for (const s of body.shapes) { s.collisionFilterGroup = SHAPE_DRIVE; s.collisionFilterMask = ~(SHAPE_DRIVE | SHAPE_VV); }
+      const vm = vvMaterial(physics);
+      for (const s of H.vvShapes) {
+        const box = new CANNON.Box(new CANNON.Vec3(s.half[0], s.half[1], s.half[2]));
+        box.collisionFilterGroup = SHAPE_VV; box.collisionFilterMask = SHAPE_VV; box.material = vm;
+        body.addShape(box, new CANNON.Vec3(s.offset[0], s.offset[1], s.offset[2]));
+      }
     }
     body.collisionFilterGroup = physics.groups.VEHICLE;
     body.collisionFilterMask = physics.masks.VEHICLE;
@@ -250,9 +312,16 @@ export class VehicleSim {
     const ST = H.steer;
     {
       const cur = this._steerIn;
-      const rate = (steerCmd * cur >= 0 && Math.abs(steerCmd) > Math.abs(cur)) ? ST.rateIn : ST.rateOut;
+      // wave 3 turning pass (cars): quicker rack and more speed-sensitive lock at town speeds, both fading out between
+      // 12 and 28 m/s so the high-speed behaviour stays as tuned
+      // player-driven only: aiDrivers.js inverts the plain steering model (lock / aRef / allow) for its path following
+      const pl = this.humanSteer === true;
+      const avF = vF < 0 ? -vF : vF, town = pl ? clamp((28 - avF) / 16, 0, 1) : 0;
+      const boost = ST.boost ? 1 + ST.boost * town : 1, quick = ST.quick ? 1 + ST.quick * town : 1;
+      const lock = pl && ST.lockPlus ? ST.lock + ST.lockPlus : ST.lock;
+      const rate = ((steerCmd * cur >= 0 && Math.abs(steerCmd) > Math.abs(cur)) ? ST.rateIn : ST.rateOut) * quick;
       this._steerIn = cur + clamp(steerCmd - cur, -rate * h, rate * h);
-      const full = Math.min(ST.lock, Math.atan(H.wheelBase * ST.aRef / (vF * vF + 1)) + ST.allow);
+      const full = Math.min(lock, Math.atan(H.wheelBase * ST.aRef * boost / (vF * vF + 1)) + ST.allow);
       let target = -this._steerIn * full;              // input + = right, wheel angle + = left
       if (vF > 4 && (this.grounded[0] | this.grounded[1])) {
         // counter-steer help: let the front wheels fall partly into the direction of travel when the car slides
@@ -263,8 +332,9 @@ export class VehicleSim {
           target += (betaF > 0 ? 1 : -1) * Math.min(mag, ST.counterMax) * ST.counter * fade;
         }
       }
-      target = clamp(target, -ST.lock, ST.lock);
-      this.steerAngle += clamp(target - this.steerAngle, -ST.angRate * h, ST.angRate * h);
+      target = clamp(target, -lock, lock);
+      const ar = ST.angRate * (pl && ST.angPlus ? 1 + ST.angPlus : 1);
+      this.steerAngle += clamp(target - this.steerAngle, -ar * h, ar * h);
     }
 
     // ---------------------------------------------------------------- wheel rays + suspension
@@ -439,6 +509,9 @@ export class VehicleSim {
     const T = H.tyre, BR = H.brake, A = H.assist;
     const skillGrip = this.gripMul > 0 ? this.gripMul : 1;      // driving skill (gameplay/fitness.js), default 1
     const wet = clamp(num(env.wet), 0, 1);
+    // cars: a little extra front grip at town speeds (less understeer in junctions / U-turns), gone above 16 m/s (the
+    // cornering limit and high-speed balance stay as tuned)
+    const frontK = T.frontGrip && this.humanSteer === true ? 1 + T.frontGrip * clamp((16 - speed) / 10, 0, 1) : 1;
     // refresh one wheel's surface per step (round robin)
     if (env.surfaceAt) {
       const i = this._surfI = (this._surfI + 1) & 3;
@@ -462,7 +535,7 @@ export class VehicleSim {
       const F0 = rear ? S.loadR : S.loadF;
       const surf = SURFACES[this.surface[i]];
       const grip = surf.grip + (1 - surf.grip) * H.offroad * 0.5;
-      const mu = T.muLat * grip * (1 - 0.25 * wet * surf.wet) * (rear ? T.rearGrip : 1) * clamp(1 - T.loadSens * (Fn / F0 - 1), 0.78, 1.1) * skillGrip;
+      const mu = T.muLat * grip * (1 - 0.25 * wet * surf.wet) * (rear ? T.rearGrip : frontK) * clamp(1 - T.loadSens * (Fn / F0 - 1), 0.78, 1.1) * skillGrip;
       const FmaxY = mu * Fn, FmaxX = FmaxY * T.longRatio;
       const vl = vlong[i], vs = vlat[i];
       const hx = WF[i3], hy = WF[i3 + 1], hz = WF[i3 + 2], sxw = WS[i3], syw = WS[i3 + 1], szw = WS[i3 + 2];

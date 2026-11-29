@@ -35,7 +35,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matri
 
 export function createStadium(game) {
   const records = {};
-  let site = null, entrance = null, flags = null, blip = null, ring = null, offs = [], current = null, picking = false, near = false, shown = false;
+  let site = null, entrance = null, flags = null, blip = null, ring = null, offs = [], current = null, picking = false, near = false, shown = false, shownBusy = false;
   const safe = (fn) => { try { return fn(); } catch (err) { if (game._report) game._report('stadium', 'hook', err); return undefined; } };
   const U = () => (real(game.ui) ? game.ui : null);
   const eui = () => (real(game.jobs) && game.jobs.ui) || null;
@@ -410,14 +410,19 @@ export function createStadium(game) {
     const p = game.player, eu = eui();
     if (!eu || !p || !p.position || !entrance) return;
     const busy = current || (real(game.missions) && game.missions.active) || (real(game.races) && game.races.active);
+    const onMission = !current && !!busy;          // a story / side mission (or a race) runs: the gate explains it is closed
     if (ring) ring.visible = !busy;
     if (flags) flags.setVisible(!current);
-    near = !busy && game.mode === 'play' && Math.hypot(p.position.x - entrance.x, p.position.z - entrance.z) < ENTRY_R + (p.inVehicle ? 3 : 0) && Math.abs(num(p.vehicle && p.vehicle.speed)) < 4;
+    near = !current && game.mode === 'play' && Math.hypot(p.position.x - entrance.x, p.position.z - entrance.z) < ENTRY_R + (p.inVehicle ? 3 : 0) && Math.abs(num(p.vehicle && p.vehicle.speed)) < 4;
     const want = near && !picking;
-    if (want === shown) { if (picking && !near && eu.isPicking) eu.cancelPick(); return; }
-    shown = want;
-    if (want) eu.claim('stadium', { text: 'Kadıköy Stadyumu', sub: 'Etkinlik seç · bilet ' + lira(Math.min(...STADIUM_EVENTS.map((e) => e.fee))) + "'den", icon: 'ticket', prio: 4, onPress: () => { pick(); } });
-    else eu.release('stadium');
+    if (want === shown && onMission === shownBusy) { if (picking && !near && eu.isPicking) eu.cancelPick(); return; }
+    shown = want; shownBusy = onMission;
+    if (want) {
+      eu.claim('stadium', { text: 'Stadyuma gir', sub: onMission ? 'Kadıköy Stadyumu · önce görevi bitir' : 'Kadıköy Stadyumu · bilet ' + lira(Math.min(...STADIUM_EVENTS.map((e) => e.fee))) + "'den", icon: 'ticket', prio: 4, onPress: () => {
+        if ((real(game.missions) && game.missions.active) || (real(game.races) && game.races.active)) { const u = U(); if (u) u.notify('Görev sürerken stadyum etkinliğine katılamazsın. Önce görevi bitir.', { seconds: 3.5 }); return; }
+        pick();
+      } });
+    } else eu.release('stadium');
     if (picking && !near && eu.isPicking) eu.cancelPick();
   }
 

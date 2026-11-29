@@ -11,6 +11,10 @@
 //   follow(target, mode, { blend?=0.55, behind?=false })    behind: start right behind the target
 //   yaw / pitch                  are writable (character mode: orbit angles; vehicle mode: writes are ignored)
 //   setAim(bool), aiming         over-the-shoulder framing (boom 2.4 m, FOV 50) — driven by the player
+//   lookHold                     bool (default false): vehicle chase free look keeps its world heading while the vehicle
+//                                turns and does not spring back (tank gunner, gameplay/tankGun.js)
+//   chaseLift, chasePitch        vehicle chase views: extra pivot height (m) and pitch (rad, + = up) — the tank gunner
+//                                raises the camera over the turret and levels it so the screen centre reaches far
 //   snap(behind = true)          drop all smoothing / blends this frame (teleport, respawn); behind re-seats the
 //                                orbit behind the target
 //   view                         0 near chase · 1 far chase · 2 bonnet;  setView(i)
@@ -105,6 +109,7 @@ export function createCameraRig(game) {
   let aiming = false, aimBlend = 0, sideCur = SIDE, boom = BOOM, idleLook = 0, hidden = null;
   let view = 0, vHead = 0, vHeadVel = 0, vDist = 6, vPitch = VIEWS[0].pitch, freeYaw = 0, freePitch = 0, freeT = 99, revT = 0;
   let speedSm = 0, speedSent = -1, vqValid = false;
+  let holdOn = false, holdYaw = 0;
   // sources
   const cine = { on: false, pos: new THREE.Vector3(), look: new THREE.Vector3(), track: null, fov: 55 };
   const orb = { on: false, center: null, c: new THREE.Vector3(), radius: 12, height: 4, speed: 0.15, angle: 0 };
@@ -229,11 +234,14 @@ export function createCameraRig(game) {
       vHead = wrapAngle(want + (change + temp) * e);
     }
 
+    // lookHold (tank gunner, gameplay/tankGun.js): the free look keeps its world heading while the hull turns and never springs back
+    if (rig.lookHold) { if (!holdOn) { holdOn = true; holdYaw = vHead + freeYaw; } freeYaw = wrapAngle(holdYaw - vHead); } else holdOn = false;
     if (looking) { freeYaw = wrapAngle(freeYaw - lx * lookXSign()); freePitch = clamp(freePitch + ly, -0.5, 0.6); freeT = 0; }
-    else {
+    else if (!rig.lookHold) {
       freeT += dt;
       if (freeT > (spd > 1.5 ? FREE_RETURN : FREE_RETURN_PARKED)) { freeYaw = dampAngle(freeYaw, 0, 4.5, dt); freePitch = damp(freePitch, 0, 4.5, dt); }
     }
+    if (holdOn) holdYaw = wrapAngle(vHead + freeYaw);
     const back = rig.lookBack ? Math.PI : 0;
     const vw = VIEWS[view];
     focus.copy(t.position);
@@ -259,13 +267,13 @@ export function createCameraRig(game) {
     // look a little ahead along the direction of travel
     const la = Math.min(2.4, spd * 0.07), inv = spd > 0.01 ? la / spd : 0;
     ahead.x = damp(ahead.x, vx * inv, 3, dt); ahead.z = damp(ahead.z, vz * inv, 3, dt);
-    const py = t.position.y + h * 0.5 + vw.up;
+    const py = t.position.y + h * 0.5 + vw.up + num(rig.chaseLift);
     if (!smValid || Math.abs(py - sm.y) > 8) sm.y = py; else sm.y = damp(sm.y, py, 8, dt);
     sm.x = t.position.x; sm.z = t.position.z; smValid = true;
     _pivot.set(sm.x + ahead.x, sm.y, sm.z + ahead.z);
 
     yaw = wrapAngle(vHead + back + freeYaw);
-    vPitch = damp(vPitch, vw.pitch - speedSm * 0.03, 5, dt);
+    vPitch = damp(vPitch, vw.pitch - speedSm * 0.03 + num(rig.chasePitch), 5, dt);
     pitch = clamp(vPitch + freePitch, -0.9, 0.5);
     const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
     _back.set(-sy * cp, -sp, -cy * cp);
@@ -363,7 +371,7 @@ export function createCameraRig(game) {
 
   const rig = {
     name: 'cameraRig',
-    lookBack: false,
+    lookBack: false, lookHold: false, chaseLift: 0, chasePitch: 0,
     forwardXZ, position, forward,
 
     get yaw() { return yaw; },

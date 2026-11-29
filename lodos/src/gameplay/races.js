@@ -7,8 +7,13 @@
 // prize, results card, records. Rivals: 3 on potato / low (traffic is cut to 35 % during a race, so the third rival
 // costs less than the traffic it replaces), 4 above (boats max 3). Runs through
 // game.missions.launch (side mission: retry / cleanup / banners). Independent of activities.js' story-gated races.
+// Joining: within START_R m of the grid trigger OR FLAG_R m of the flag pole (roadside / quay), slower than 5 m/s,
+// shows the "YARIŞA KATIL" plate (eventUI: J / 2, tap on touch — the plate is reached through a touch zone). While a
+// story / side mission runs the plate still shows (sub "Önce görevi bitir") and a press explains why it is closed;
+// with a wanted level a press says to lose the police first. The old story-gated street races of activities.js no
+// longer place markers / map flags: these six are the races of the open world.
 // Save key 'races': { [id]: { best (s), lap (s), wins } } (cleared on a new game).
-// API (game.races): list [{ id, title, kind, laps, prize, best, lap, wins, start {x,z} }], active (bool), current (id),
+// API (game.races): list [{ id, title, kind, laps, prize, best, lap, wins, start {x,z} (grid trigger), flag {x,z} }], active (bool), current (id),
 //   start(id) → bool, course(id) → { checkpoints, grid, path, loop, laps } (built lazily), rings, flags, reset()
 // Events: 'race:finished' { id, place, time, bestLap, record }
 import { runRace } from './raceRunner.js';
@@ -16,7 +21,8 @@ import { createPath, createCourseRings, createFlags, lanePoint, fmtTime, lira, g
 import { isLowEnd } from '../core/config.js';
 
 const SLOT = 'races';
-const START_R = 7;
+const START_R = 8, FLAG_R = 6;
+const TXT_JOIN = 'Yarışa katıl', TXT_BUSY = 'Önce görevi bitir', TXT_BUSY_LONG = 'Görev sürerken yarışa katılamazsın. Önce görevi bitir ya da iptal et.';
 export const RACE_DEFS = [
   { id: 'kadikoy_gece', title: 'Kadıköy Gece Turu', kind: 'car', vehicle: 'sport', loop: true, laps: 2, prize: 2500,
     route: [[600, 306], [1004, 302], [891, 729], [600, 700]], rivals: ['muscle', 'sport', 'sedan', 'super'], skill: [0.62, 0.72] },
@@ -37,9 +43,9 @@ const num = (v, d = 0) => (typeof v === 'number' && v === v ? v : d);
 
 export function createRaces(game) {
   const state = {};
-  const list = RACE_DEFS.map((d) => ({ id: d.id, title: d.title, kind: d.kind, laps: d.laps, prize: d.prize, best: null, lap: null, wins: 0, start: null }));
+  const list = RACE_DEFS.map((d) => ({ id: d.id, title: d.title, kind: d.kind, laps: d.laps, prize: d.prize, best: null, lap: null, wins: 0, start: null, flag: null }));
   const courses = new Map();
-  let rings = null, flags = null, offs = [], current = null, blips = [], placed = false, near = null, shownNear = null;
+  let rings = null, flags = null, offs = [], current = null, blips = [], placed = false, near = null, shownNear = null, shownBusy = false;
   const safe = (fn) => { try { return fn(); } catch (err) { if (game._report) game._report('races', 'hook', err); return undefined; } };
   const U = () => (real(game.ui) ? game.ui : null);
   const eui = () => (real(game.jobs) && game.jobs.ui) || null;
@@ -126,7 +132,7 @@ export function createRaces(game) {
     for (const r of list) {
       const c = safe(() => course(r.id));
       if (!c) continue;
-      r.start = c.trigger;
+      r.start = c.trigger; r.flag = { x: c.flag.x, z: c.flag.z };
       if (flags) flags.add(c.flag.x, c.flag.z, c.flag.yaw + Math.PI / 2, r.kind === 'boat' ? Math.max(0, groundY(game, c.flag.x, c.flag.z)) : undefined);
       if (u && u.blips) { const b = u.blips.add({ target: { x: c.trigger.x, z: c.trigger.z }, type: 'mission', label: 'Yarış: ' + r.title, tag: 'race-start' }); if (b) { b.badge = 'race'; blips.push(b); } }
     }
@@ -225,19 +231,26 @@ export function createRaces(game) {
     const p = game.player, eu = eui();
     if (!eu || !p || !p.position) return;
     near = null;
-    if (!current && game.mode === 'play' && !(real(game.missions) && game.missions.active) && !(real(game.stadium) && game.stadium.active)) {
+    const busy = (real(game.missions) && game.missions.active) || (real(game.stadium) && game.stadium.active);
+    if (!current && game.mode === 'play' && !(real(game.stadium) && game.stadium.active) && p.alive !== false) {
+      const px = p.position.x, pz = p.position.z;
       for (const r of list) {
         if (!r.start) continue;
-        if (Math.hypot(p.position.x - r.start.x, p.position.z - r.start.z) < START_R && Math.abs(num(p.vehicle && p.vehicle.speed)) < 5) { near = r; break; }
+        const atGrid = Math.hypot(px - r.start.x, pz - r.start.z) < START_R;
+        const atFlag = !!r.flag && Math.hypot(px - r.flag.x, pz - r.flag.z) < FLAG_R;
+        if ((atGrid || atFlag) && Math.abs(num(p.vehicle && p.vehicle.speed)) < 5) { near = r; break; }
       }
     }
-    if (near === shownNear) { if (flags) flags.setVisible(!current); return; }
-    shownNear = near;
+    const nb = !!(near && busy);
+    if (near === shownNear && nb === shownBusy) { if (flags) flags.setVisible(!current); return; }
+    shownNear = near; shownBusy = nb;
     if (near) {
       const r = near, kindTxt = r.kind === 'boat' ? 'Tekne' : r.kind === 'bike' ? 'Motor' : 'Araba';
-      eu.claim('races', { text: r.title, sub: `${kindTxt} yarışı · ödül ${lira(r.prize)}${r.best ? ' · rekor ' + fmtTime(r.best) : ''}`, icon: 'flag', prio: 3, onPress: () => {
-        if (real(game.wanted) && num(game.wanted.level) > 0) { const u = U(); if (u) u.notify('Peşinde polis varken yarış olmaz.', { seconds: 3 }); return; }
-        start(r.id);
+      eu.claim('races', { text: TXT_JOIN, sub: busy ? `${r.title} · ${TXT_BUSY}` : `${r.title} · ${kindTxt} · ödül ${lira(r.prize)}${r.best ? ' · rekor ' + fmtTime(r.best) : ''}`, icon: 'flag', prio: 3, onPress: () => {
+        const u = U();
+        if (real(game.missions) && game.missions.active) { if (u) u.notify(TXT_BUSY_LONG, { seconds: 3.5 }); return; }
+        if (real(game.wanted) && num(game.wanted.level) > 0) { if (u) u.notify('Peşinde polis varken yarış olmaz. Önce polisi atlat.', { seconds: 3 }); return; }
+        if (!start(r.id) && u) u.notify('Yarış şu an başlatılamıyor.', { seconds: 2.5 });
       } });
     } else eu.release('races');
     if (flags) flags.setVisible(!current);

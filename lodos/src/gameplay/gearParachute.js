@@ -19,7 +19,8 @@
 // Freefall: terminal speed ~46 m/s belly-to-earth, ~72 m/s head-down (stick forward = dive: arms swept back, faster and
 // more forward drift; stick back = flatter, slower), stick left / right turns (roll + heading). Without a parachute the
 // motor lets go a few metres above the ground and the ordinary fall damage of characters.js kills (a crash), water is
-// survived (swim). Canopy: opening shock over ~1.2 s down to ~5 m/s sink, 8.5 m/s forward glide (wind drift from
+// survived (swim). Heading follows the yaw convention (yaw grows = turning LEFT), so a right stick (ctl.x > 0) makes the
+// heading shrink; the chase camera sits behind the heading, so stick right = turn right on screen. Canopy: opening shock over ~1.2 s down to ~5 m/s sink, 8.5 m/s forward glide (wind drift from
 // sky.wind), stick left / right = toggles (turning sinks faster), stick forward = faster / steeper, stick back (or the
 // flare) = brakes: slower forward and sink for ~2 s, held longer it stalls. Touchdown: soft landing (anim compression,
 // small damage only above 7.5 m/s), the canopy overflies the pilot, collapses to the ground and fades out; into the sea
@@ -207,7 +208,7 @@ export function createParachute(game, H0) {
       }
       if (state === 'fall') {
         const turn = clamp(ctl.x, -1, 1), dive = clamp(ctl.y, 0, 1), brake = clamp(-ctl.y, 0, 1);
-        heading += turn * 1.45 * h;
+        heading -= turn * 1.45 * h;          // + right: yaw grows to the left
         const vt = 46 + 26 * dive - 7 * brake;
         let vy = v.y;
         if (vy < 0) vy += -GRAVITY * (1 - (vy * vy) / (vt * vt)) * h; else vy -= GRAVITY * h;
@@ -237,7 +238,7 @@ export function createParachute(game, H0) {
       flareT = flaring ? flareT + h : 0;
       flareK += ((flaring ? 1 : 0) - flareK) * Math.min(1, h * 3.5);
       steerS += (steer - steerS) * Math.min(1, h * 4);
-      heading += steerS * 0.95 * h * dep;
+      heading -= steerS * 0.95 * h * dep;
       const stall = flareT > 2.4 ? 1 : 0;
       const fwd = (8.5 + 3 * acc - 5 * flareK) * (stall ? 0.4 : 1);
       const sink = 4.7 + 2 * acc + 2.4 * Math.abs(steerS) - 2.9 * flareK + 5.5 * stall;
@@ -278,7 +279,7 @@ export function createParachute(game, H0) {
     swingV += ((target - swing) * 9 - swingV * 2.6) * dt; swing += swingV * dt;
     pose.swing = swing;
     harness.set(ch.position.x, ch.position.y + 1.42, ch.position.z);
-    const bank = -steerS * 0.42 * dep, pitch = -0.12 + swing * 0.5;
+    const bank = steerS * 0.42 * dep, pitch = -0.12 + swing * 0.5;
     _e.set(pitch, heading, bank); _q.setFromEuler(_e);
     canopyGroup.quaternion.copy(_q);
     const s = 0.12 + 0.88 * e;

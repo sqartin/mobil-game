@@ -9,6 +9,8 @@
 //   getHandling(def) → Handling        cached per def.id, treat as read-only (schema: see buildHandling)
 //   SURFACES, surfaceIndex(name)       grip / rolling drag / "loose" flags per world surface name
 //   TYRE_A, TYRE_B, TYRE_FALL          shape constants of the normalised tyre force curve
+//   handling.vvShapes                  vehicle-vs-vehicle hull boxes (vehiclePhysics.js; box 0 down to VV_BOTTOM)
+//   handling.tyre.frontGrip, steer.lockPlus / boost / quick   wave 3 car turning pass (player-driven, town speeds; vehiclePhysics.js)
 //   handlingSolveLog                   key → [power, drag] of every power / drag solve done in this session
 //                                      (tools/gen-handling-table.mjs writes it to vehicleHandlingTable.js)
 // Perf (wave 3): the power / drag solve (4 × 26 launch simulations) costs 10–40 ms per type on a desktop and several
@@ -74,6 +76,8 @@ const BASE = {
   ebrake: 0.11,             // engine braking
   yb: 0.3,                  // underside of the collision hull (m)
 };
+
+const VV_BOTTOM = 0.17;           // bottom of the vehicle-vs-vehicle hull (m above the road)
 
 /** Character overrides per catalogue id. */
 const TYPES = {
@@ -202,8 +206,10 @@ function buildHandling(def) {
   // --- tyres -----------------------------------------------------------------------------------------
   const latG = 0.9 + ((def.grip || 1) - 1) * 0.5;           // steady-state lateral g (9.81) target
   const muLat = latG * 9.81 / g * 1.05;
+  // cars (wave 3 turning pass): a little more front grip at town speeds → less understeer; two-wheelers / boats: none
+  const car = def.kind !== 'bike' && def.kind !== 'boat';
   const tyre = {
-    muLat, longRatio: c.longRatio, rearGrip: c.rearGrip,
+    muLat, longRatio: c.longRatio, rearGrip: c.rearGrip, frontGrip: car ? 0.06 : 0,   // extra front grip share below 6 m/s, fading to 0 at 16 m/s (vehiclePhysics)
     sigmaY: Math.tan(c.peak * DEG) / TYRE_B,
     slide: c.slide, loadSens: c.ls,
     tc: Math.max(TYRE_B, c.tc), abs: Math.max(TYRE_B, c.abs), hb: c.hb,
@@ -252,9 +258,13 @@ function buildHandling(def) {
   // --- brakes / aero / steering / assists ---------------------------------------------------------------
   const brake = { force: m * Math.min(1.35 * muLat * tyre.longRatio * g, c.decel), bias: c.bias };
   const aero = { drag, down: c.down * m * g / (70 * 70) };
+  // cars (wave 3 turning pass, player-driven only — vehiclePhysics): +3° lock, a quicker rack (touch / keyboard steer reaches full lock sooner) and a boost of
+  // the speed-sensitive lock at town speeds (quick / boost fade out between 12 and 28 m/s: the motorway feel is unchanged)
   const steer = {
-    lock: c.lock * DEG, rateIn: c.steerIn, rateOut: c.steerOut, angRate: 4.5,
+    lock: c.lock * DEG, lockPlus: car ? (Math.min(c.lock + 3, 42) - c.lock) * DEG : 0, rateIn: c.steerIn, rateOut: c.steerOut, angRate: 4.5, angPlus: car ? 0.2 : 0,
+    quick: car ? 0.35 : 0,                                   // rack rate × (1 + quick) below 12 m/s → × 1 above 28 m/s
     aRef: muLat * g * 1.05,                                  // lateral acceleration the speed-sensitive lock aims for
+    boost: car ? 0.3 : 0,                                    // aRef × (1 + boost) below 12 m/s → × 1 above 28 m/s
     allow: c.allow * c.peak * DEG,
     counter: c.counter, counterDead: 3.5 * DEG, counterMax: 26 * DEG,
   };
@@ -269,6 +279,13 @@ function buildHandling(def) {
     half: [hx, (y1 - y0) / 2, hz],
     offset: [0, (y0 + y1) / 2 - comY, z - comZ],            // relative to the centre of mass
   }));
+  // vehicle-vs-vehicle hull (vehiclePhysics: own shape filter, collides only with other vehicles' vvShapes): the same
+  // boxes without the floor pan, box 0 reaching down to VV_BOTTOM — the bumper-line gap of box 0 (kept for kerbs /
+  // ramps) let a low car wedge under a tall one (thin vertical overlap → vertical contact normal → climbing / stacking)
+  const vvShapes = hullShapes(def, yb).filter((_, i) => i !== 1).map(([hx, y0, y1, hz, z], i) => {
+    if (i === 0) y0 = Math.min(y0, VV_BOTTOM);
+    return { half: [hx, (y1 - y0) / 2, hz], offset: [0, (y0 + y1) / 2 - comY, z - comZ] };
+  });
   const wheels = [
     [track / 2, R - comY, aF], [-track / 2, R - comY, aF],
     [track / 2, R - comY, -aR], [-track / 2, R - comY, -aR],
@@ -276,7 +293,7 @@ function buildHandling(def) {
 
   return {
     id: def.id, mass: m, inertia, comY, comZ, aF, aR, wheelBase: L, track, radius: R,
-    shapes, wheels, susp, tyre, drive, brake, aero, steer, assist,
+    shapes, vvShapes, wheels, susp, tyre, drive, brake, aero, steer, assist,
     offroad: c.offroad, t100: c.t100, hullBottom: yb, powerToWeight: power / m,
     ...seatLayout(def, yb),
   };

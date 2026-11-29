@@ -35,6 +35,15 @@
 //   Boats (def.kind 'boat'): entities/boatPhysics.js BoatSim instead of VehicleSim (buoyancy on the sea, no driving on
 //            land); never sink like cars; spray + wake (boat fx below, fx/boatWake.js); doorPosition prefers a dry spot
 //            (pier / quay) next to the hull so the player steps ashore. Moored boats: entities/vehicleMarina.js.
+//            Wave 3: solid things that STOP the bike (poles, signs, bollards, walls, parked cars) throw the rider from
+//            BIKE_SOLID_K × that speed (poles at once; anything else when the stop is confirmed by the speed loss a
+//            moment later — small props that are knocked over hand the momentum back and do not count). Riders' hands grip the bars (vehicleRider.js, lateUpdate).
+//   Collisions (wave 3): physics 'collide' events are de-duplicated per (other body, physics step); car-car contacts
+//            happen only between the vehicle-vs-vehicle hulls (vehiclePhysics.js) and the wheel rays ignore vehicles
+//            (vehicleSimRays.js), so cars no longer climb onto / wedge under each other. Impact audio: one sound per
+//            impact and body pair (PAIR_GAP memory, the other car of a crash stays silent), strength bands
+//            crash_tap / crash_small / crash_medium / crash_big (+ glass), pitch from the masses; a 'scrape' loop
+//            (audio loops.js) + sparks while a body slides along a wall / car / prop (contacts of the last step).
 //   Event payloads of 'vehicle:collision' / 'vehicle:damaged' are reused objects — copy what you keep.
 //   Damage rules: collisions alone never destroy a vehicle outright — they leave it burning (explodes ~8 s later);
 //   explosion damage detonates after a short fuse (chain reactions); 'water' wrecks without a blast.
@@ -55,6 +64,7 @@ import { createVehicleGlow } from '../fx/vehicleGlow.js';
 import { GRAVITY } from '../core/config.js';
 import { WheelRaycaster } from './vehicleSimRays.js';
 import { clamp, wrapAngle } from '../core/util.js';
+import { gripBars } from './vehicleRider.js';
 
 const SLEEPING = CANNON.Body.SLEEPING;
 const GRAVITY_SINK = 9;           // buoyancy share of gravity while sinking (m/s²)
@@ -78,7 +88,22 @@ const CHARACTER_KINDS = { player: 1, ped: 1, npc: 1, cop: 1 };
 const SINK_DEPTH = 1.2, EJECT_AFTER = 0.5, WRECK_AFTER = 2.5;
 const WATER_INFO = { type: 'water', source: null };
 const BIKE_THROW = 8.5;         // m/s impact that throws a rider off a two-wheeler
+const BIKE_SOLID_K = 0.68;      // × the throw speed against solid things (poles, signs, walls, parked cars) that stop the bike
+const BIKE_STOP_K = 0.55;       // … when the bike lost at least this share of its speed in the hit (confirmed in _update)
+// impact audio (wave 3): one sound per impact, not per contact point / per vehicle
+const PAIR_GAP = 0.45;          // s: the same pair hitting again within this only sounds when clearly harder
+const SND_TAP = 1.6, SND_SMALL = 3.2, SND_MEDIUM = 7, SND_BIG = 13, SND_GLASS = 10.5;   // impact speed bands (m/s)
+const SCRAPE_ON = 3.2, SCRAPE_OFF = 2.0;      // sliding speed (m/s) along a wall / car that starts / stops the scrape loop
+/** A street pole (lamp post, sign, traffic-light pole …): a tall, thin static prop collider (world/props.js pool). */
+function isPole(game, b) {
+  if (!b || b.type !== STATIC || !b.shapes || b.shapes.length !== 1) return false;
+  const m = game.physics.materials, he = b.shapes[0].halfExtents;
+  return !!(m && b.material === m.prop && he && he.y > 1 && he.x < 0.35 && he.z < 0.35);
+}
+const _pairs = new Float64Array(24 * 4);      // ring of recent impacts: body id a, body id b, time, speed
+let _pairI = 0;
 const BIKE_LEAN_MAX = 0.8;      // rad
+const GRIP_DIST = 60;           // m: riders closer to the camera than this get the handlebar IK (vehicleRider.js)
 const _qLean = new THREE.Quaternion(), _zAxis = new THREE.Vector3(0, 0, 1);
 const _cv = new CANNON.Vec3(), _cw = new CANNON.Vec3();
 
@@ -132,6 +157,9 @@ class Vehicle {
     this.seatCount = this._seatPts ? this._seatPts.length : this.handling.seats.length;
     this.inWater = false; this.sinking = false; this._waterT = 0; this._waterChk = (id % 8) * 0.03;
     this._wakeT = 0; this._sprayT = 0; this._riderShown = false; this._throwT = 0;
+    this._colStep = -1; this._colOther = null;           // contact de-dup: cannon reports one 'collide' per contact point
+    this._bikeHit = 0; this._bikeHitT = -1; this._bikeHitN = new THREE.Vector3();   // pending "stopped by a solid" throw
+    this._scrapeV = 0; this._scrapeSnd = null; this._scrapeQuiet = 0; this._scrapeP = new THREE.Vector3(); this._sparkT = 0;
     this._lamp = { head: 0, brake: 0, indL: 0, indR: 0 };       // lamp state of the last visible frame (fx/vehicleGlow.js)
     this._seats = new Array(this.seatCount).fill(null);
 
@@ -279,6 +307,10 @@ class Vehicle {
     env.engineOn = this.engineOn && this.alive;
     env.hold = this.mode === 'parked' || !this.alive;
     env.power = share >= SMOKE_BELOW ? 1 : 0.62 + 0.38 * share / SMOKE_BELOW;
+    // the wave 3 turning pass (vehiclePhysics) is for the player's own hands: AI brains (incl. on the player's car)
+    // steer through the plain model they invert
+    const ai = this.isPlayerVehicle ? this._sys.game.aiDrivers : null;
+    this.sim.humanSteer = this.isPlayerVehicle && !(ai && !ai.isStub && typeof ai.get === 'function' && ai.get(this));
     this.sim.step(h, c, env);
     if (this.sim.shifted) this._shiftFx = true;
     if (this.isBike) this._upright(h);
@@ -378,8 +410,19 @@ class Vehicle {
     const rider = !!(this.driver && this.driver.isTrafficDriver && this.alive);
     if (rider !== this._riderShown) { this._riderShown = rider; this.model.setRider?.(rider); }
     if (this.isBike && this._throwT > 0) this._throwT -= dt;
+    if (this._bikeHitT >= 0) {
+      // a solid hit below the throw speed: the rider comes off if it really stopped the bike
+      const since = time - this._bikeHitT;
+      if (since > 0.3 || since < 0 || !this.driver || this._throwT > 0) { this._bikeHitT = -1; this._bikeHit = 0; }
+      else if (since > 0.02 && Math.abs(num(sim.speed)) < this._bikeHitV * (1 - BIKE_STOP_K)) {
+        const sp = this._bikeHit;
+        this._bikeHitT = -1; this._bikeHit = 0;
+        this._throwRider(sp, this._bikeHitN);
+      }
+    }
 
     this._updateAudio(asleep);
+    if (this._scrapeV > 0 || this._scrapeSnd) this._updateScrape(dt);
     if (this.isBoat) { if (this._near && !asleep) this._boatFx(dt, sys); }
     else if (this._near && !asleep && this.mode !== 'kinematic') this._updateWheelFx(dt);
     else this._endSkids();
@@ -555,6 +598,11 @@ class Vehicle {
     const speed = info.speed;
     if (!(speed > 0.8)) return;
     const game = this._sys.game, other = info.other, otherEntity = info.otherEntity;
+    // cannon dispatches 'collide' once per contact POINT of a pair that starts touching (a box-box hit is 2-8 events in
+    // the same step, for both bodies): one impact per pair per step
+    const world = game.physics.world, stepN = world ? world.stepnumber : -1;
+    if (other === this._colOther && stepN === this._colStep) return;
+    this._colOther = other; this._colStep = stepN;
     const ev = this._collision;
     ev.other = other; ev.otherEntity = otherEntity; ev.speed = speed;
     ev.point.copy(info.point); ev.normal.copy(info.normal);
@@ -564,23 +612,22 @@ class Vehicle {
     game.events.emit('vehicle:collision', ev);
 
     const now = game.time.elapsed;
-    const feedback = (this._near || this.isPlayerVehicle) && now - this._hitT > 0.12;
-    if (feedback) {
+    const isChar = !!(otherEntity && CHARACTER_KINDS[otherEntity.kind]);
+    const near = this._near || this.isPlayerVehicle;
+    if (near) this._impactSound(speed, other, isChar, now);
+    if (near && now - this._hitT > 0.12) {
       this._hitT = now;
-      _p.copy(ev.point);
-      _auo.volume = clamp(0.35 + speed / 18, 0, 1); _auo.pitch = 1;
-      game.audio.play(speed < 6 ? 'crash_small' : speed < 14 ? 'crash_medium' : 'crash_big', _auo);
       const v = this.body.velocity;
       const vn = v.x * ev.normal.x + v.y * ev.normal.y + v.z * ev.normal.z;
       const scrape = Math.sqrt(Math.max(0, v.x * v.x + v.y * v.y + v.z * v.z - vn * vn));
-      if (speed > 3 || scrape > 7) {
+      if (!isChar && (speed > 3 || scrape > 7)) {
+        _p.copy(ev.point);
         _vel.set(v.x, v.y, v.z).multiplyScalar(0.4);
         this._emit('sparks', Math.min(14, 3 + Math.floor(speed * 0.6 + scrape * 0.3)), 1, _vel, ev.normal);
-        if (scrape > 7 && speed < 6) game.audio.play('metal_scrape', _auo);
       }
-      if (speed > 9) {
+      if (speed > 9 && !isChar) {
         this._emit('debris', Math.min(10, 2 + Math.floor(speed * 0.4)), 1, _vel, ev.normal);
-        if (speed > 12) { this._emit('glass', 8, 1, _vel, ev.normal); game.audio.play('glass', _auo); }
+        if (speed > 12) this._emit('glass', 8, 1, _vel, ev.normal);
       }
       if (this.isPlayerVehicle && speed > 4) {
         game.cameraRig.shake(clamp(speed / 26, 0.12, 1), 0.2 + clamp(speed / 40, 0, 0.45));
@@ -588,11 +635,19 @@ class Vehicle {
       }
     }
 
-    if (this.isBike && speed > (this.def.throwSpeed || BIKE_THROW) * (this.throwMul > 0 ? this.throwMul : 1) && this._throwT <= 0 && this.driver && !(otherEntity && CHARACTER_KINDS[otherEntity.kind])) this._throwRider(speed, ev.normal);
+    // two-wheelers: a hard crash throws the rider; a pole / sign / wall / parked car that STOPS the bike does so at a
+    // lower impact speed (confirmed by the speed loss in _update: a knocked-over prop gives the momentum back)
+    if (this.isBike && this.driver && this._throwT <= 0 && !isChar) {
+      const thr = (this.def.throwSpeed || BIKE_THROW) * (this.throwMul > 0 ? this.throwMul : 1);
+      if (speed > thr || (speed > thr * BIKE_SOLID_K && isPole(game, other))) this._throwRider(speed, ev.normal);
+      else if (speed > thr * BIKE_SOLID_K && (!other || other.type !== DYNAMIC || other.mass > this.body.mass * 2) && speed > this._bikeHit) {
+        this._bikeHit = speed; this._bikeHitV = Math.max(speed, Math.abs(num(this.sim.speed))); this._bikeHitT = now; this._bikeHitN.copy(ev.normal);
+      }
+    }
 
     if (speed > HIT_MIN_SPEED && this.alive) {
       let k = 1;
-      if (otherEntity && CHARACTER_KINDS[otherEntity.kind]) k = 0.04;
+      if (isChar) k = 0.04;
       else if (other && other.type === DYNAMIC) k = clamp(2 * other.mass / (other.mass + this.body.mass), 0.03, 1.25);
       else if (other && other.type === STATIC && ev.normal.y < -0.7) k = 0.45;      // belly / wheel-well landing
       const hit = this._hitInfo;
@@ -602,6 +657,73 @@ class Vehicle {
       if (now - this._dmgT < HIT_WINDOW) { const more = dmg - this._dmgLast; if (more > 0) this._dmgLast = dmg; dmg = more; }
       else { this._dmgT = now; this._dmgLast = dmg; }
       if (dmg > 0) this.takeDamage(dmg, hit);
+    }
+  }
+
+  /**
+   * One impact sound per crash: the pair (this body, other body) is remembered for PAIR_GAP s — the other vehicle of a
+   * car-car crash, the further contacts of the same hit and the bounces of a slow push stay silent unless clearly
+   * harder. Strength picks the layer (tap thud → small → medium → big, glass on hard hits), the masses the pitch.
+   * Sliding contact is the scrape loop's job (_updateScrape).
+   */
+  _impactSound(speed, other, isChar, now) {
+    if (speed < SND_TAP) return;
+    const a = this.body.id, b = other ? other.id : -1, lo = a < b ? a : b, hi = a < b ? b : a;
+    for (let k = 0; k < _pairs.length; k += 4) {
+      if (_pairs[k] === lo && _pairs[k + 1] === hi && now - _pairs[k + 2] < PAIR_GAP && now >= _pairs[k + 2]) {
+        if (speed < _pairs[k + 3] * 1.6 + 1) return;
+        _pairs[k + 2] = now; _pairs[k + 3] = speed;
+        return this._playImpact(speed, other, isChar);
+      }
+    }
+    const k = _pairI * 4; _pairI = (_pairI + 1) % (_pairs.length / 4);
+    _pairs[k] = lo; _pairs[k + 1] = hi; _pairs[k + 2] = now; _pairs[k + 3] = speed;
+    this._playImpact(speed, other, isChar);
+  }
+
+  _playImpact(speed, other, isChar) {
+    const audio = this._sys.game.audio;
+    const bike = this.isBike, m = this.body.mass + (other && other.type === DYNAMIC ? Math.min(other.mass, 4000) * 0.5 : 0);
+    let name, vol;
+    if (isChar) { name = 'crash_tap'; vol = clamp(0.25 + speed / 30, 0.25, 0.6); }
+    else if (speed < SND_SMALL) { name = 'crash_tap'; vol = 0.3 + 0.35 * (speed - SND_TAP) / (SND_SMALL - SND_TAP); }
+    else if (speed < SND_MEDIUM) { name = 'crash_small'; vol = 0.5 + 0.35 * (speed - SND_SMALL) / (SND_MEDIUM - SND_SMALL); }
+    else if (speed < SND_BIG) { name = 'crash_medium'; vol = 0.7 + 0.25 * (speed - SND_MEDIUM) / (SND_BIG - SND_MEDIUM); }
+    else { name = 'crash_big'; vol = clamp(0.9 + (speed - SND_BIG) / 40, 0.9, 1.15); }
+    _p.copy(this._collision.point);
+    _auo.volume = vol * (bike ? 0.8 : 1);
+    _auo.pitch = clamp(1.14 - m / 9000, 0.8, 1.1) * (bike ? 1.12 : 1);
+    audio.play(name, _auo);
+    if (speed > SND_GLASS && !isChar && !(this.def.pedal)) {
+      _auo.volume = clamp(0.35 + (speed - SND_GLASS) / 14, 0.35, 0.9); _auo.pitch = 1;
+      audio.play('glass', _auo);
+    }
+  }
+
+  /** Scrape loop while the body slides along a wall / another car (sliding speed from the contacts, system update). */
+  _updateScrape(dt) {
+    const v = this._scrapeV;
+    this._scrapeV = 0;
+    const on = this._near && (this._scrapeSnd ? v > SCRAPE_OFF : v > SCRAPE_ON);
+    if (on) {
+      this._scrapeQuiet = 0;
+      _p.copy(this._scrapeP);
+      if (!this._scrapeSnd) { _auo.volume = 0; _auo.pitch = 1; this._scrapeSnd = this._sys.game.audio.loop('scrape', _auo) || null; }
+      const s = this._scrapeSnd;
+      if (s) {
+        s.setVolume?.(clamp((v - SCRAPE_OFF) / 10, 0.15, 1) * (this.isBike ? 0.6 : 1));
+        s.setPitch?.(clamp(0.7 + v / 22, 0.7, 1.6));
+        s.setPosition?.(this._scrapeP);
+      }
+      this._sparkT -= dt;
+      if (this._sparkT <= 0 && v > 5) {
+        this._sparkT = 0.09;
+        _p.copy(this._scrapeP); _vel.copy(this.velocity).multiplyScalar(0.5);
+        this._emit('sparks', Math.min(6, 1 + Math.floor(v / 6)), 1, _vel, _up);
+      }
+    } else if (this._scrapeSnd) {
+      this._scrapeQuiet += dt;
+      if (this._scrapeQuiet > 0.12) { this._scrapeSnd.stop?.(0.15); this._scrapeSnd = null; }
     }
   }
 
@@ -869,6 +991,7 @@ class Vehicle {
     this._engineSnd?.dispose?.(); this._engineSnd = null;
     this._sirenSnd?.stop?.(0.1); this._sirenSnd = null;
     this._hornSnd?.stop?.(0.05); this._hornSnd = null;
+    this._scrapeSnd?.stop?.(0.05); this._scrapeSnd = null;
     if (this._skidSnd) this._skidSnd.stop?.(0.05);
     this._skidSnd = null;
     if (this._offCollide) { this._offCollide(); this._offCollide = null; }
@@ -883,6 +1006,37 @@ class Vehicle {
 
 export function createVehicles(game) {
   const list = [];
+  /**
+   * Sliding contacts of the last physics step (wave 3 scrape loop): for every contact of a vehicle body with a wall /
+   * another vehicle / a prop, the sliding speed at the contact point (relative velocity minus its normal part) →
+   * vehicle._scrapeV (max) / _scrapeP. Characters and the wheel-less ground contacts of a resting body are ignored.
+   */
+  function scanContacts() {
+    const physics = game.physics, world = physics && physics.world, cs = world && world.contacts;
+    if (!cs || !cs.length) return;
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i], bi = c.bi, bj = c.bj;
+      const ei = bi.userData && bi.userData.entity, ej = bj.userData && bj.userData.entity;
+      const vi = ei && ei.kind === 'vehicle' && ei._near ? ei : null, vj = ej && ej.kind === 'vehicle' && ej._near ? ej : null;
+      if (!vi && !vj) continue;
+      if ((ei && CHARACTER_KINDS[ei.kind]) || (ej && CHARACTER_KINDS[ej.kind])) continue;
+      const ri = c.ri, rj = c.rj, n = c.ni, wa = bi.angularVelocity, wb = bj.angularVelocity, va = bi.velocity, vb = bj.velocity;
+      // contact point velocities v + w × r
+      const rx = va.x + wa.y * ri.z - wa.z * ri.y - (vb.x + wb.y * rj.z - wb.z * rj.y);
+      const ry = va.y + wa.z * ri.x - wa.x * ri.z - (vb.y + wb.z * rj.x - wb.x * rj.z);
+      const rz = va.z + wa.x * ri.y - wa.y * ri.x - (vb.z + wb.x * rj.y - wb.y * rj.x);
+      const rn = rx * n.x + ry * n.y + rz * n.z;
+      const tx = rx - rn * n.x, ty = ry - rn * n.y, tz = rz - rn * n.z;
+      const slide = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (!(slide > SCRAPE_OFF)) continue;
+      for (let k = 0; k < 2; k++) {
+        const v = k === 0 ? vi : vj;
+        if (!v || slide <= v._scrapeV) continue;
+        const b = k === 0 ? bi : bj, r = k === 0 ? ri : rj;
+        v._scrapeV = slide; v._scrapeP.set(b.position.x + r.x, b.position.y + r.y, b.position.z + r.z);
+      }
+    }
+  }
   const env = { engineOn: true, hold: false, power: 1, wet: 0, surfaceAt: null };
   const surfaceAt = (x, z) => game.world.surfaceAt(x, z);
   let nextId = 1;
@@ -927,7 +1081,7 @@ export function createVehicles(game) {
       const v = new Vehicle(sys, nextId++, def, {
         x: num(Array.isArray(p) ? p[0] : p && p.x), y: num(Array.isArray(p) ? p[1] : p && p.y), z: num(Array.isArray(p) ? p[2] : p && p.z),
         yaw: num(opts.yaw),
-        color: opts.color ?? LIVERY_COLOR[def.livery] ?? rng.pick(PAINT_COLORS),
+        color: opts.color ?? (def.body === 'tank' ? 0x4f5531 : undefined) ?? LIVERY_COLOR[def.livery] ?? rng.pick(PAINT_COLORS),
         plate,
         mode: opts.mode || 'physics',
       });
@@ -1010,11 +1164,26 @@ export function createVehicles(game) {
       const time = game.time.elapsed;
       const lod = game.lod;
       _lod2Dist = lod && !lod.isStub && typeof lod.vehLod2Dist === 'function' ? Math.max(quality.detailDistance * 0.4, lod.vehLod2Dist()) : Infinity;
+      scanContacts();
       for (let i = 0; i < list.length; i++) list[i]._update(dt, cam, quality, night, time);
       setPaintSheen(0.04 + 0.5 * (1 - night));
       sys.wake?.update(dt);
       sys.glow?.update(list, night, time);
       sys.marina?.update(dt);
+    },
+
+    /** Two-wheelers: the rider's hands on the grips (arm IK after every animator update, before rendering). */
+    lateUpdate() {
+      const cam = game.camera.position;
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (!v.isBike || !v.group.visible || !v.model.anchors || !v.model.anchors.bars) continue;
+        const c = v._seats[0];
+        if (!c || !c.anim || c.vehicle !== v) continue;
+        const p = v.position, dx = p.x - cam.x, dy = p.y - cam.y, dz = p.z - cam.z;
+        if (dx * dx + dy * dy + dz * dz > GRIP_DIST * GRIP_DIST) continue;
+        try { gripBars(v, c, 1); } catch (err) { game._report?.('vehicles', 'gripBars', err); }
+      }
     },
 
     dispose() {

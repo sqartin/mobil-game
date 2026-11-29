@@ -24,6 +24,12 @@
 //   skydive(height = 600) → bool      dev: the player is put `height` m above the ground with a parachute, in freefall
 //   dev(action)                       'chute' | 'jetpack' | 'skydive' | 'plane' | 'unchute'
 //   spots                             [{ kind 'chute'|'jet'|'rack'|'lift', x, y, z, ... }] (tests / minimap)
+// Sounds: the freefall wind ('wind_rush') and the jetpack thrusters ('fire') are silenced (faded) on every way out:
+//   landing (ground / water / crash), canopy, death, entering a vehicle, jetpack removal, cutscenes / menus, pause and
+//   the app going to the background — gear.soundsPlaying() → number of live gear loops (tests).
+// Steering (parachute + freefall): stick right = turn right, forward = dive / speed up, back = brake / flare; the
+//   chase camera sits behind the heading, so this matches the on-foot camera-relative feel. Jetpack: camera-relative
+//   like walking (character.gearMove).
 // Events: 'gear:parachute' { state }, 'gear:landed' { kind 'ground'|'water'|'crash', impact }, 'gear:jetpack' { on },
 //   'gear:pickup' { kind }.
 import * as THREE from 'three';
@@ -97,6 +103,7 @@ export function createGear(game) {
   }
 
   para.onLand = (kind, impact) => {
+    wind(false, 0, null, 0.25);
     evLand.kind = kind; evLand.impact = impact;
     game.events.emit('gear:landed', evLand);
     if (kind === 'ground') play('land', { volume: 0.8 });
@@ -360,19 +367,24 @@ export function createGear(game) {
     camProxy.velocity.copy(ch.velocity);
     camProxy.yaw = para.heading;
     camProxy.def.length = open ? 3.2 : 0;
-    _e.set(open ? -0.36 : 0.5 + 0.25 * clamp(para.ctl.y, 0, 1), para.heading, open ? para.pose.steer * 0.35 : -para.pose.turn * 0.3);
+    _e.set(open ? -0.36 : 0.5 + 0.25 * clamp(para.ctl.y, 0, 1), para.heading, open ? para.pose.steer * 0.35 : para.pose.turn * 0.3);
     camProxy.quat.setFromEuler(_e);
     if (!camOn || cam.target !== camProxy) { camOn = true; cam.follow(camProxy, 'aircraft', { blend: 0.5 }); }
   }
 
-  function wind(on, speed, pos) {
+  function wind(on, speed, pos, fade = 0.4) {
+    if (!on) { if (windSnd) { try { if (windSnd.stop) windSnd.stop(fade); } catch (e) { /* optional */ } windSnd = null; } return; }
     const a = game.audio;
     if (!real(a) || typeof a.loop !== 'function') return;
-    if (on) {
-      if (!windSnd) windSnd = a.loop('wind_rush', { volume: 0 }) || null;
-      if (windSnd) { const v = clamp((speed - 8) / 50, 0, 1); windSnd.setVolume && windSnd.setVolume(0.15 + 0.85 * v); windSnd.setPitch && windSnd.setPitch(0.8 + 0.5 * v); windSnd.setPosition && windSnd.setPosition(null); }
-    } else if (windSnd) { windSnd.stop && windSnd.stop(0.4); windSnd = null; }
+    if (!windSnd) windSnd = a.loop('wind_rush', { volume: 0 }) || null;
+    if (windSnd) { const v = clamp((speed - 8) / 50, 0, 1); windSnd.setVolume && windSnd.setVolume(0.15 + 0.85 * v); windSnd.setPitch && windSnd.setPitch(0.8 + 0.5 * v); windSnd.setPosition && windSnd.setPosition(null); }
   }
+  /** Fade every gear loop now (freefall wind, jetpack thrusters); they come back by themselves when still due. */
+  function silence(fade = 0.3) {
+    wind(false, 0, null, fade);
+    jet.mute(fade);
+  }
+  const quietNow = () => game.paused || game.mode !== 'play';
 
   function restrictWeapon(p) {
     const inv = p.inventory;
@@ -394,6 +406,9 @@ export function createGear(game) {
     get spots() { return spots; },
     get ui() { return ui; },
     para, jet,
+    /** Number of gear audio loops alive right now (freefall wind + jetpack thrusters) — tests. */
+    soundsPlaying() { return (windSnd ? 1 : 0) + (jet.soundOn ? 1 : 0); },
+    silence,
 
     giveParachute(silent) {
       hasChute = true; save();
@@ -470,6 +485,7 @@ export function createGear(game) {
       const e = game.events;
       offs.push(
         e.on('player:wasted', () => {
+          silence(0.2);
           const ch = char();
           para.cancel(ch); if (jet.equipped) equipJet(false);
           hasChute = false; save();
@@ -483,8 +499,13 @@ export function createGear(game) {
           if (ev2 && ev2.vehicle && ev2.vehicle.def && ev2.vehicle.def.pedal && rd && typeof rd.setActive === 'function') rd.setActive(false);
           if (para.state !== 'none') para.cancel(ch);
           if (jet.equipped) dropJet(TXT.jetLost);
+          silence(0.2);
           if (ch) para.setPack(ch, false);
         }),
+        e.on('game:paused', (x) => { if (x && x.paused) silence(0.05); }),
+        e.on('game:mode', (x) => { if (x && x.mode !== 'play') silence(0.3); }),
+        e.on('app:visibility', (x) => { if (x && x.hidden) silence(0.05); }),
+        e.on('gear:landed', () => wind(false, 0, null, 0.25)),
         e.on('player:exitVehicle', () => { const ch = char(); if (ch && para.state === 'none') para.setPack(ch, hasChute && !jet.equipped); }),
       );
       const ch = char(); if (ch && hasChute) para.setPack(ch, true);
@@ -559,7 +580,8 @@ export function createGear(game) {
         ui.setHint(game.mode === 'play' ? hint : null);
         ui.frame();
       }
-      wind(para.state === 'fall' && !!ch, ch ? ch.velocity.length() : 0);
+      wind(para.state === 'fall' && !!ch && !quietNow() && !(p && p.inVehicle) && ch.alive !== false, ch ? ch.velocity.length() : 0);
+      jet.muted = quietNow();
       updateCamera(p && !p.inVehicle && ch && ch.alive !== false ? ch : null);
       if (inited) updateSpots(dt);
     },
@@ -570,7 +592,7 @@ export function createGear(game) {
       const ch = char();
       para.cancel(ch); jet.unequip(ch);
       para.dispose(); jet.dispose(); bikes.dispose();
-      wind(false);
+      wind(false, 0, null, 0.05);
       setClaim(null);
       for (const s of spots) if (s.mesh) s.mesh.removeFromParent();
       spots.length = 0;

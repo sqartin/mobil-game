@@ -337,7 +337,9 @@ export function createAudio(game) {
     if (when - lastAt[key] < def.gap) return null;
 
     // spatial set-up: cull beyond the audible range, soften the edge, wetter with distance
-    let spatial = false, x = 0, y = 0, z = 0, sendLevel = def.reverb;
+    // def.reverbLow: impacts stay nearly dry on the low tier (its delay reverb would flutter-echo them)
+    const rev = tier === 'low' && def.reverbLow !== undefined ? def.reverbLow : def.reverb;
+    let spatial = false, x = 0, y = 0, z = 0, sendLevel = rev;
     if (pos && !ui) {
       x = +pos.x; y = +pos.y; z = +pos.z;
       if (x === x && y === y && z === z) {
@@ -348,7 +350,7 @@ export function createAudio(game) {
         const edge = (d - def.max * 0.7) / (def.max * 0.3);
         if (edge > 0) volume *= 1 - edge * edge;
         const att = def.ref / (def.ref + def.roll * (Math.max(d, def.ref) - def.ref));
-        sendLevel = def.reverb * Math.pow(att, 0.55);
+        sendLevel = rev * Math.pow(att, 0.55);
       }
     }
     volume *= 1 + (rand() * 2 - 1) * def.gv;

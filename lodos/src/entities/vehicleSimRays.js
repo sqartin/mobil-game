@@ -1,5 +1,5 @@
 // Allocation-free wheel ray caster for the vehicle simulation.
-// Semantics match physics.raycast (closest front-face hit against STATIC | PROP | VEHICLE, own body ignored) but the
+// Semantics match physics.raycast (closest front-face hit against STATIC | PROP — not other vehicles —, own body ignored) but the
 // candidate scan is done once per vehicle for all four wheels (and cached for a few steps), and planes / boxes —
 // which is what the whole city is made of — are intersected analytically. Other shapes fall back to CANNON.Ray.
 //
@@ -21,7 +21,9 @@ export class WheelRaycaster {
   constructor(physics) {
     this.world = physics.world;
     const G = physics.groups;
-    this.mask = G.STATIC | G.PROP | G.VEHICLE;
+    // wave 3: no VEHICLE — wheels riding up another car's bonnet / roof launched cars on top of each other; vehicles
+    // meet each other through the vehicle-vs-vehicle hull only (vehiclePhysics.js)
+    this.mask = G.STATIC | G.PROP;
     this.hitNX = 0.5; this.hitNY = 1.5; this.hitNZ = 0.5; this.hitD = -1.5;     // (double fields from the start)
     this.hitNX = 0; this.hitNY = 1; this.hitNZ = 0; this.hitD = -1;
     this.hitBody = null;

@@ -35,7 +35,9 @@ export const PLACE = {
 };
 export const PLACE_ORDER = ['mission', 'safehouse', 'hospital', 'police', 'gun', 'garage', 'respray', 'food', 'clothes', 'gym', 'casino', 'race', 'barber', 'tattoo', 'date', 'ferry', 'marina', 'airport', 'military', 'viewpoint'];
 
-const POI_KIND = { safehouse: 'safehouse', garage: 'garage', respray: 'respray', shop: 'gun', food: 'food', clothes: 'clothes', hospital: 'hospital', police: 'police', workshop: 'marina', start: 'ferry', race: 'race', airport: 'airport', military: 'military' };
+// world POIs of type 'race' (the old story-gated grids, activities.js) are not drawn: the open races (gameplay/races.js)
+// and the stadium put their own 'race' badge blips on the map
+const POI_KIND = { safehouse: 'safehouse', garage: 'garage', respray: 'respray', shop: 'gun', food: 'food', clothes: 'clothes', hospital: 'hospital', police: 'police', workshop: 'marina', start: 'ferry', airport: 'airport', military: 'military' };
 export function placeKind(p) {
   if (!p || typeof p.type !== 'string') return null;
   const k = POI_KIND[p.type];

@@ -563,7 +563,7 @@ export class Animator {
     }
 
     // ---- optional overlay layer (gym exercises, gameplay/gymGames.js): fn(anim, T, dt, hipsY) → hipsY
-    if (this.overlay) { const r = this.overlay(this, T, dt, hipsY); if (r === r && typeof r === 'number') hipsY = r; }
+    if (this.overlay && !limp) { const r = this.overlay(this, T, dt, hipsY); if (r === r && typeof r === 'number') hipsY = r; }   // never on a limp / dead body
 
     // ---- gear layer (characterAnimGear.js: skydive / canopy / jetpack / pedalling)
     if (I.gear || W.gear > 0.002) { hipsY = gearLayer(this, dt, t, hipsY, limp); hipsX *= 1 - W.gear; hipsZ *= 1 - W.gear; }

@@ -2,7 +2,7 @@
 // function renders into an OfflineAudioContext (the pre-rendered bank used at runtime: one BufferSource per shot)
 // and, as a fallback while a buffer is still rendering, straight into the live context.
 //
-//   SFX[name]            definition: { dur, level (dry peak), reverb (send), bus, variants, ch, prio, gap, ref, max, roll, pv, gv, build }
+//   SFX[name]            definition: { dur, level (dry peak), reverb (send), reverbLow? (send on the low audio tier), bus, variants, ch, prio, gap, ref, max, roll, pv, gv, build }
 //   SFX_NAMES            the public contract list (plus surface variants of 'footstep' and a few internal ambience shots)
 //   resolveSfxName(name, opts)   maps 'footstep' + opts.surface → bank key
 //   renderSfx(name, variant, makeup?) → Promise<AudioBuffer>   dry, peak-normalised to def.level
@@ -263,6 +263,25 @@ def('rocket_whoosh', { dur: 2.8, level: 0.6, reverb: 0.35, ch: 2, prio: 1, gap: 
   p.tone(t, { type: 'sawtooth', f: 180, f1: 110, sweep: 2.2, a: 0.3, hold: 0.2, d: 0.5, g: 0.07, to: p.filter('lowpass', 600, 0.7, out) });
   p.hit(t + 0.1, { kind: 'brown', filter: 'lowpass', f: 300, a: 0.4, hold: 0.3, d: 0.6, g: 0.6, to: out });
 });
+// tank main gun (gameplay/tankGun.js): a hard supersonic crack, a chest-deep muzzle blast (sub drop + overdriven
+// brown noise), slap-back echoes rolling off the buildings, then the breech / recoil clank
+def('tank_cannon', { ...GUN, dur: 3.2, level: 1, reverb: 0.6, ch: 2, prio: 3, gap: 0.25, ref: 40, max: 900, roll: 0.85, pv: 0.04, gv: 0.05, variants: 2 }, (p, t, out, r) => {
+  const drive = p.shaper(driveCurve(3), out);
+  const pre = p.gain(0.9, drive);
+  p.hit(t, { filter: 'highpass', f: 4200, a: 0.0002, d: 0.006, g: 1.8, to: pre });
+  p.hit(t, { f: 2200, f1: 500, sweep: 0.06, q: 0.6, a: 0.0003, d: 0.05, g: 1.4, to: pre });
+  p.tone(t, { f: 72, f1: 22, sweep: 0.5, a: 0.001, d: 0.38, g: 1.6, to: pre });
+  p.tone(t, { type: 'triangle', f: 130, f1: 38, sweep: 0.22, a: 0.001, d: 0.16, g: 0.9, to: pre });
+  p.hit(t, { kind: 'brown', filter: 'lowpass', f: 1800, f1: 120, sweep: 0.6, a: 0.002, d: 0.35, g: 2, to: pre });
+  for (const [pan, dl] of [[-0.75, 0], [0.75, 0.011]]) {
+    const side = p.pan(pan, out);
+    p.hit(t + dl, { kind: 'white', filter: 'lowpass', f: 5200, f1: 260, sweep: 0.9, q: 0.5, a: 0.002, d: 0.3, g: 0.6, to: side });
+    p.hit(t + 0.09 + dl * 4, { kind: 'brown', filter: 'lowpass', f: 420, f1: 110, sweep: 1.8, a: 0.12, hold: 0.2, d: 1.1, g: 1.1, to: side });
+  }
+  for (let i = 0; i < 3; i++) p.hit(t + 0.22 + i * 0.27 + r() * 0.06, { kind: 'brown', filter: 'lowpass', f: 700 - i * 150, a: 0.01, d: 0.22, g: 0.5 - i * 0.12, to: p.pan(r() * 1.4 - 0.7, out) });
+  p.ring(t + 0.32, { f: 210 + r() * 30, ratios: [1, 2.7, 4.3], d: 0.18, g: 0.12, to: out });
+  p.hit(t + 0.32, { f: 1900, q: 3, a: 0.0005, d: 0.01, g: 0.25, to: out });
+});
 def('gun_empty', { dur: 0.14, level: 0.2, reverb: 0.04, gap: 0.06, ref: 5, max: 30 }, (p, t, out) => {
   p.hit(t, { f: 3200, q: 5, a: 0.0004, d: 0.004, g: 0.8, to: out });
   p.tone(t, { f: 1150, a: 0.0005, d: 0.008, g: 0.3, to: out });
@@ -327,42 +346,57 @@ def('explosion', { dur: 3.6, level: 0.98, reverb: 0.55, ch: 2, prio: 2, gap: 0.1
   // long rumble
   p.hit(t + 0.05, { kind: 'brown', filter: 'lowpass', f: 130, a: 0.15, d: 0.8, g: 1.2, to: out });
 });
+// Vehicle impact (wave 3 rework): a car crash is mostly a short, heavy, damped event — not a ringing bell. Layers:
+// sub-thump of the mass (body + tyres), a low-passed broadband "whump" of crumpling panels, a dense burst of
+// crunch grains (folding sheet metal / snapping plastic, driven), a few damped panel resonances (short: car panels
+// are stiffened and glued, they do not sing), and for the bigger sizes the glass burst + debris that settles.
+// size 0..1: 0.12 = tap, 0.3 = small, 0.62 = medium, 1 = big.
 function crash(p, t, out, size, r) {
-  const drive = p.shaper(driveCurve(1.6), out);
-  // body thud
-  p.tone(t, { f: 115 - 40 * size, f1: 45, sweep: 0.1, a: 0.001, d: 0.05 + 0.07 * size, g: 1, to: drive });
-  p.hit(t, { kind: 'pink', filter: 'lowpass', f: 1400 - 500 * size, a: 0.001, d: 0.03 + 0.05 * size, g: 2.2, to: drive });
-  // sheet metal: two inharmonic clunks
-  const base = (520 - 300 * size) * (0.9 + r() * 0.2);
-  p.ring(t, { type: 'triangle', f: base, ratios: [1, 1.47, 2.09, 2.56, 3.31, 4.13], d: 0.05 + 0.14 * size, g: 0.55, spread: 0.03, to: out });
-  p.ring(t + 0.022 + 0.03 * size, { type: 'triangle', f: base * 1.31, ratios: [1, 1.52, 2.27, 3.05], d: 0.04 + 0.1 * size, g: 0.3, spread: 0.03, to: out });
-  // crumple: grains of band-passed noise
-  const grains = Math.round(6 + 14 * size), span = 0.05 + 0.3 * size;
+  const drive = p.shaper(driveCurve(1.4 + size), out);
+  const body = p.filter('lowpass', 900 + 2600 * size, 0.6, drive);
+  // mass: a sub thump with a short pitch drop, plus the rubber / suspension "dunk"
+  p.tone(t, { f: 92 - 34 * size, f1: 38, sweep: 0.09 + 0.05 * size, a: 0.0015, d: 0.07 + 0.1 * size, g: 1.1, to: drive });
+  p.tone(t + 0.004, { type: 'triangle', f: 150 - 40 * size, f1: 70, sweep: 0.05, a: 0.001, d: 0.035 + 0.04 * size, g: 0.45, to: body });
+  // crumple whump: broadband burst with a falling low-pass
+  p.hit(t, { kind: 'pink', filter: 'lowpass', f: 2600 + 3200 * size, f1: 380, sweep: 0.12 + 0.25 * size, q: 0.7, a: 0.0015, d: 0.04 + 0.12 * size, g: 1.6 + size, to: drive });
+  p.hit(t, { kind: 'brown', filter: 'lowpass', f: 700, a: 0.002, d: 0.06 + 0.16 * size, g: 1.4 * size + 0.4, to: drive });
+  // crunch: dense band-passed grains, clustered at the start (the fold), thinning out
+  const grains = Math.round(5 + 34 * size), span = 0.035 + 0.22 * size;
   for (let i = 0; i < grains; i++) {
-    const at = t + Math.pow(r(), 1.3) * span;
-    p.hit(at, { f: 500 + r() * 2600, q: 1 + r() * 2, a: 0.0006, d: 0.006 + r() * 0.016, g: (0.5 + r() * 0.5) * (1 - (at - t) / span * 0.6), to: drive });
+    const u = Math.pow(r(), 1.8), at = t + u * span;
+    p.hit(at, { f: 700 + r() * (1800 + 2600 * size), q: 1.5 + r() * 3, a: 0.0004, d: 0.004 + r() * 0.012, g: (0.45 + r() * 0.55) * (1 - u * 0.65), to: body });
   }
-  if (size >= 0.55) {     // glass + plastic
-    p.hit(t + 0.01, { filter: 'highpass', f: 4500, a: 0.001, d: 0.03 + 0.03 * size, g: 0.5 * size, to: out });
-    const tinkles = Math.round(12 * size);
+  // damped panel resonances (short, low gain)
+  const base = (380 - 160 * size) * (0.85 + r() * 0.3);
+  p.ring(t + 0.003, { type: 'triangle', f: base, ratios: [1, 1.59, 2.13, 2.92], d: 0.025 + 0.05 * size, g: 0.22, spread: 0.05, to: body });
+  if (size >= 0.3) p.ring(t + 0.03 + 0.04 * size, { type: 'triangle', f: base * 1.37, ratios: [1, 1.46, 2.31], d: 0.02 + 0.04 * size, g: 0.14, spread: 0.05, to: body });
+  // plastic: bumper / trim snapping (bright, very short)
+  for (let i = 0, n = Math.round(1 + 4 * size); i < n; i++) p.hit(t + 0.006 + r() * 0.06 * (0.4 + size), { filter: 'highpass', f: 2400 + r() * 1800, a: 0.0003, d: 0.003 + r() * 0.004, g: 0.35 + 0.3 * r(), to: out });
+  if (size >= 0.55) {     // glass bursting + shards
+    p.hit(t + 0.012, { filter: 'highpass', f: 4200, a: 0.0006, d: 0.025 + 0.035 * size, g: 0.55 * size, to: out });
+    const tinkles = Math.round(16 * size);
     for (let i = 0; i < tinkles; i++) {
-      const f = 2800 + r() * 5500;
-      p.tone(t + 0.03 + Math.pow(r(), 1.5) * 0.55 * size, { f, a: 0.0006, d: 0.008 + r() * 0.03, g: 0.08 + r() * 0.14, to: out });
+      const f = 2600 + r() * 5800;
+      p.tone(t + 0.03 + Math.pow(r(), 1.4) * 0.6 * size, { f, a: 0.0005, d: 0.006 + r() * 0.025, g: 0.06 + r() * 0.12, to: out });
     }
   }
-  if (size >= 0.9) {      // loose parts settling
-    for (let i = 0; i < 5; i++) {
-      const at = t + 0.35 + r() * 0.6;
-      p.hit(at, { f: 1200 + r() * 2000, q: 3, a: 0.0006, d: 0.008, g: 0.2, to: out });
-      p.tone(at, { type: 'triangle', f: 500 + r() * 900, a: 0.0006, d: 0.015, g: 0.1, to: out });
+  if (size >= 0.9) {      // loose parts landing / settling
+    for (let i = 0; i < 6; i++) {
+      const at = t + 0.3 + r() * 0.75;
+      p.hit(at, { f: 900 + r() * 2200, q: 2.5, a: 0.0006, d: 0.008, g: 0.22, to: out });
+      p.tone(at, { type: 'triangle', f: 320 + r() * 700, a: 0.0006, d: 0.018, g: 0.09, to: out });
     }
+    p.hit(t + 0.05, { kind: 'brown', filter: 'lowpass', f: 160, a: 0.03, d: 0.35, g: 0.7, to: out });
   }
 }
-const CRASH = { prio: 2, gap: 0.09, ref: 10, max: 160, pv: 0.08, variants: 2 };
-def('crash_small', { ...CRASH, dur: 0.5, level: 0.5, reverb: 0.14, prio: 1 }, (p, t, out, r) => crash(p, t, out, 0.3, r));
-def('crash_medium', { ...CRASH, dur: 0.9, level: 0.72, reverb: 0.2 }, (p, t, out, r) => crash(p, t, out, 0.62, r));
-def('crash_big', { ...CRASH, dur: 1.5, level: 0.92, reverb: 0.28 }, (p, t, out, r) => crash(p, t, out, 1, r));
-def('glass', { dur: 1.0, level: 0.6, reverb: 0.16, gap: 0.08, ref: 8, max: 90, pv: 0.08, variants: 2 }, (p, t, out, r) => {
+// reverbLow: send on the low audio tier — its cheap ping-pong delay turns an impulsive crash into audible flutter
+// echoes ("machine gun"), so impacts stay nearly dry there (audio.js)
+const CRASH = { prio: 2, gap: 0.09, ref: 10, max: 160, pv: 0.07, variants: 3, reverbLow: 0.03 };
+def('crash_tap', { ...CRASH, dur: 0.3, level: 0.32, reverb: 0.06, prio: 1, gap: 0.06, ref: 7, max: 70 }, (p, t, out, r) => crash(p, t, out, 0.12, r));
+def('crash_small', { ...CRASH, dur: 0.5, level: 0.5, reverb: 0.1, prio: 1 }, (p, t, out, r) => crash(p, t, out, 0.3, r));
+def('crash_medium', { ...CRASH, dur: 0.9, level: 0.74, reverb: 0.16 }, (p, t, out, r) => crash(p, t, out, 0.62, r));
+def('crash_big', { ...CRASH, dur: 1.5, level: 0.92, reverb: 0.22, reverbLow: 0.05 }, (p, t, out, r) => crash(p, t, out, 1, r));
+def('glass', { dur: 1.0, level: 0.6, reverb: 0.16, reverbLow: 0.04, gap: 0.08, ref: 8, max: 90, pv: 0.08, variants: 2 }, (p, t, out, r) => {
   p.hit(t, { filter: 'highpass', f: 3800, a: 0.0005, d: 0.022, g: 0.9, to: out });
   p.hit(t, { f: 2400, q: 1, a: 0.0005, d: 0.035, g: 0.6, to: out });
   for (let i = 0; i < 24; i++) {
@@ -371,7 +405,7 @@ def('glass', { dur: 1.0, level: 0.6, reverb: 0.16, gap: 0.08, ref: 8, max: 90, p
     if (r() < 0.5) p.tone(at, { f: f * 1.48, a: 0.0005, d: 0.006 + r() * 0.02, g: 0.06, to: out });
   }
 });
-def('metal_scrape', { dur: 0.85, level: 0.34, reverb: 0.14, gap: 0.25, ref: 9, max: 110, pv: 0.1, variants: 2 }, (p, t, out, r) => {
+def('metal_scrape', { dur: 0.85, level: 0.34, reverb: 0.14, reverbLow: 0.04, gap: 0.25, ref: 9, max: 110, pv: 0.1, variants: 2 }, (p, t, out, r) => {
   const len = 0.5, k = 0.85 + r() * 0.3;
   const body = p.gain(0, out);
   body.gain.setValueAtTime(0, t); body.gain.linearRampToValueAtTime(1, t + 0.04);
@@ -594,6 +628,7 @@ export const SFX_NAMES = Object.freeze([
 /** Render order of the bank: what the player hears first comes first. */
 export const BANK_ORDER = Object.freeze([
   'ui_click', 'ui_hover', 'ui_confirm', 'ui_back', 'footstep', 'gun_pistol', 'engine_start', 'door_open', 'door_close', 'horn_tap', 'crash_small', 'crash_medium',
+  'crash_tap', 'crash_big', 'glass', 'metal_scrape', 'prop_hit',          // impacts early: the live-synth fallback of a crash is heavy
   ...Object.keys(SFX),
 ].filter((n, i, a) => a.indexOf(n) === i));
 

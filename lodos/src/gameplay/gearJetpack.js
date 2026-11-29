@@ -8,6 +8,9 @@
 //     motor                       character.gearMotor while worn: flies while airborne, hands the body back on landing
 //     pose                        character.gearPose (characterAnimGear 'jetpack')
 //     update(dt, ch)              take-off detection, flames / smoke / sound, pose values
+//     muted                       set by gear.js every frame (pause / cutscene / menu): the thruster loop stays silent
+//     mute(fade)                  stop the thruster loop now (it restarts on the next update when still due)
+//     soundOn                     the thruster loop is alive (tests)
 //     pickupGeometry()            the model as one BufferGeometry (vertex colours) for pickups
 //     dispose()
 //   }
@@ -89,7 +92,7 @@ const packMat = () => (_packMat || (_packMat = new THREE.MeshStandardMaterial({ 
 export function createJetpack(game, H0) {
   const ctl = { up: false, down: false };
   const pose = { name: 'jetpack', fwd: 0, side: 0, vy: 0, thrust: 0 };
-  let equipped = false, flying = false, thrust = 0, smokeT = 0, sound = null, holder = null;
+  let equipped = false, flying = false, thrust = 0, smokeT = 0, sound = null, holder = null, muted = false;
   let model = null, flames = null, flameMat = null;
 
   function ensureModel() {
@@ -155,14 +158,14 @@ export function createJetpack(game, H0) {
   function setSound(ch, k) {
     const a = game.audio;
     if (!a || a.isStub || typeof a.loop !== 'function') return;
-    if (k > 0.01) {
+    if (k > 0.01 && !muted) {
       if (!sound) sound = a.loop('fire', { position: ch.position, volume: 0, pitch: 1.6 }) || null;
       if (sound) {
         if (typeof sound.setVolume === 'function') sound.setVolume(0.25 + 0.75 * k);
         if (typeof sound.setPitch === 'function') sound.setPitch(1.35 + 0.6 * k);
         if (typeof sound.setPosition === 'function') sound.setPosition(ch.position);
       }
-    } else if (sound) { if (typeof sound.stop === 'function') sound.stop(0.25); sound = null; }
+    } else if (sound) { try { if (typeof sound.stop === 'function') sound.stop(0.25); } catch (e) { /* optional */ } sound = null; }
   }
 
   return {
@@ -170,6 +173,10 @@ export function createJetpack(game, H0) {
     get equipped() { return equipped; },
     get flying() { return flying; },
     get thrust() { return thrust; },
+    get soundOn() { return !!sound; },
+    get muted() { return muted; },
+    set muted(v) { muted = !!v; if (muted && sound) setSound(null, 0); },
+    mute(fade = 0.25) { if (sound) { try { if (typeof sound.stop === 'function') sound.stop(fade); } catch (e) { /* optional */ } sound = null; } },
     equip(ch) {
       if (!ch) return false;
       equipped = true; flying = false; thrust = 0;

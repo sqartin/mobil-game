@@ -26,6 +26,9 @@
 // Events: 'aircraft:spawned' { plane }, 'aircraft:takeoff' { plane }, 'aircraft:landed' { plane, vs },
 //   'aircraft:crashed' { plane, reason }, 'vehicle:destroyed' { vehicle: plane, info } (crash: type 'explosion';
 //   ditching: type 'water' — the player swims), 'aircraft:ditched' { plane }.
+// Abandoned in the air (the pilot bailed out): the engine is cut and the plane glides down nose-low; once it is more
+// than ABANDON_FAR m from the player it is removed quietly (its engine drone must not follow the parachutist around).
+// Audio: one engine loop (positional unless the player flies it) + the cockpit wind loop only while the player is aboard.
 // World edge: within EDGE_SOFT m of the map bounds the HUD warns and an autopilot turns the plane back to the centre;
 // it can never leave bounds + EDGE_HARD (the invisible boundary walls are not crashed into). Ceiling CEILING m (thrust
 // fades, climb stops).
@@ -43,7 +46,7 @@ const G = 9.81;
 const CEILING = 600;
 const EDGE_SOFT = 320, EDGE_HARD = 30;
 const EXIT_SPEED = 20 / 3.6;
-const WRECK_TIME = 30, SINK_TIME = 9;
+const WRECK_TIME = 30, SINK_TIME = 9, ABANDON_FAR = 650;
 const real = (s) => !!s && s.isStub !== true;
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
 const TXT = {
@@ -292,12 +295,13 @@ export function createAircraft(game) {
   }
   const env = { G, ceiling: CEILING, surface, guide };
 
-  function audioFor(pl) {
+  function audioFor(pl, mine) {
     const a = game.audio;
     if (!real(a) || typeof a.loop !== 'function') return;
     const name = pl.def.kind === 'jet' ? 'jet_engine' : 'prop_engine';
     if (!engine) engine = a.loop(name, { position: pl.position, volume: 0 });
-    if (!wind) wind = a.loop('wind_rush', { volume: 0 });
+    if (mine && !wind) wind = a.loop('wind_rush', { volume: 0 });
+    else if (!mine && wind) { wind.stop(0.4); wind = null; }       // cockpit wind: only for the pilot
   }
   function stopAudio() {
     if (engine) { engine.stop(0.3); engine = null; }
@@ -572,6 +576,11 @@ export function createAircraft(game) {
         if (!pl.driver && !pl.scripted) {
           // nobody at the controls: idle down, hold the brakes
           const c = pl.controls; c.pitch = 0; c.roll = 0; c.yaw = 0; c.brake = 1;
+          if (!pl.onGround) {
+            // abandoned in flight: engine cut, nose a little low (it glides down and comes to grief far away)
+            c.throttle = Math.max(0, c.throttle - h * 0.8); c.pitch = -0.18; c.brake = 0;
+            if (c.throttle === 0) pl.engineOn = false;
+          }
           if (pl.onGround) { c.throttle = Math.max(0, c.throttle - h * 0.5); if (pl.velocity.lengthSq() < 0.01 && c.throttle === 0) pl.engineOn = false; }
         } else if (pl.scripted && !pl.driver) pl.applyInput(null, h, true);
         if (pl.onGround && pl.velocity.lengthSq() < 1e-4 && !pl.engineOn && !pl.scripted) { pl.rpm = damp(pl.rpm, 0, 1, h); pl.syncVisual(); pl._syncBody(); continue; }
@@ -641,11 +650,12 @@ export function createAircraft(game) {
         pl.model.setLights(night, t);
         // audio
         const mine = real(p) && p.vehicle === pl;
+        if (!pl.driver && !pl.scripted && !pl.onGround && real(p) && p.position && p.position.distanceTo(pl.position) > ABANDON_FAR) { sys.despawn(pl); continue; }
         if (pl.engineOn || pl.rpm > 0.05) {
-          audioFor(pl);
+          audioFor(pl, mine);
           if (engine) {
             engine.setPosition(mine ? null : pl.position);
-            engine.setVolume(clamp01(pl.rpm * 1.25) * (mine ? 0.85 : 1));
+            engine.setVolume(clamp01(pl.rpm * 1.25) * (mine ? 0.85 : pl.driver || pl.engineOn ? 1 : 0.45));
             engine.setPitch(pl.def.kind === 'jet' ? 0.55 + pl.rpm * 0.85 : 0.5 + pl.rpm * 0.75);
           }
           if (wind) wind.setVolume(mine ? smoothstep(15, 70, pl.airspeed) * 0.9 : 0);

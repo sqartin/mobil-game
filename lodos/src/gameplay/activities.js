@@ -16,8 +16,9 @@
 //                           re-applied after respawn, character swap and continue.
 //   Health      gameplay/health.js (regen to 50 % after 6 s without damage, low-health heartbeat + hint), updated here.
 //   Packages    12 hidden "Lodos feneri" pickups at the layout's package POIs: bonus per find, a big one for all twelve.
-//   Races       6 street races at the race-grid POIs, open after story mission "Boğaz Gecesi" (kordon_gecesi): stop on the grid in a
-//               vehicle to start; run through game.missions.launch() with the story's race helper (story/race.js).
+//   Races       6 street races at the race-grid POIs, open after story mission "Boğaz Gecesi" (kordon_gecesi): startRace(id)
+//               runs one through game.missions.launch() with the story's race helper (story/race.js). No markers / map flags
+//               any more (they duplicated the open races of gameplay/races.js and needed a car + story progress).
 //   Blips       static minimap blips (type 'shop') for every shop + the respray garage; safehouse, garage, police
 //               (tag 'activity').
 // State persists under save key 'activities': { packages: [poi names], races: { id: best seconds } } and 'wardrobe':
@@ -487,7 +488,8 @@ export function createActivities(game) {
     load();
     addZone('respray', 'respray', 'respray', { r: 4, color: 0x1fd6c7, blip: 'shop' });
     rescanShops();
-    for (const r of RACES) addZone('race', r.id, r.id, { r: 4.5, color: 0xffb23e, blip: 'mission', label: 'Yarış: ' + r.title, show: false });
+    // (wave 3) the old story-gated street races no longer place ring markers / map flags: the open races of
+    // gameplay/races.js (6 start flags, join on foot or in any vehicle) replace them. startRace(id) still works.
     staticBlip('safehouse', 'safehouse');
     staticBlip('garage', 'friend');
     staticBlip('police_station', 'police');

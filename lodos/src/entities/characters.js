@@ -10,6 +10,9 @@
 //   system     WALK / RUN / SPRINT, stats { updateMs, fixedMs, animated, visible }, get(id), dispose()
 //              seaLevel, waterColumn(x, z) → sea depth over the terrain (decks ignored), findShore(x, z, outV3) → bool,
 //              splash(character, strength, x?, z?), vehicleOver(x, y, z) → bool
+//              vehicleOverlap(x, footY, z, standOnBody?, ignoreVehicle?, out) → bool  (wave 3) a character at that feet point is
+//              inside a vehicle hull; out { nx, nz, pen, vx, vz, vehicle } = push-out to the nearest free side
+//              pushOut (bool, default true; false = old behaviour, A/B tests)
 //   Animation LOD also skips characters (> 20 m) that game.culling hid as occluded on the previous frame.
 //   Distances come from game.lod (core/lod.js) when present: hidden beyond lod.charHideDist(), animation at ~4 Hz
 //   (every 16th frame) beyond lod.charFreezeDist().
@@ -67,6 +70,17 @@
 //   scratch; damage grows with closing speed and vehicle mass). Downed / dead bodies do not collide with vehicles
 //   (VEHICLE is filtered out of their mask), so cars roll over them: every wheel that passes over a downed body
 //   deals run-over damage (per-wheel edge detection) and gives the car a small suspension jolt.
+// Deaths (wave 3): every corpse ends lying on the ground. A dead ragdoll that stays upright is toppled by an assist
+//   torque (the way it leans / was pushed); a body frozen while still upright (balanced after a car hit, leaning on a
+//   wall, physics LOD off, no physics) falls over from the feet in ~0.6 s (_planCollapse, away from walls), a body frozen
+//   mid-air drops to the floor, a corpse teleported by a script stays down, and a corpse keeps animating until the limp
+//   pose has fully blended in (killed off-screen / far away, then seen).
+// Vehicle hulls (wave 3): a standing character never stays inside / under a vehicle hull (vehicleOverlap: footprint
+//   def.length × width, height from the body AABB; not boats, not the vehicle stood on): it is pushed out sideways to the
+//   nearest free side (≤ 8 m/s); a knocked-down character with a car parked on top slides out from under it as soon as
+//   the knock-down time is over and then gets up; exitVehicle() never places the character inside another hull (doors,
+//   doors 1.3 m further out, behind, in front, then the roof). Seated characters stow hand-held weapons (hidden, shown
+//   again on exit) so no barrel pokes through the bodywork.
 // Seating: vehicle.seatPosition(i) is the seat cushion; vehicle.seatHeadroom(i) (optional) the free height above it.
 //   The seated character sinks into the cushion, reclines and as a last resort scales down so the head stays under
 //   the roof; vehicle.hideOccupants (tank) hides the model while seated.
@@ -113,6 +127,7 @@ const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t 
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
+const _m4 = new THREE.Matrix4();
 const _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 const _cv = new CANNON.Vec3(), _cp = new CANNON.Vec3();
@@ -122,6 +137,7 @@ let _skinNear2 = 1600, _skinned = 0, _skinOn = true; // squared realistic-skin d
 let _full2 = 625, _half2 = 3600; // (wave 3 perf) full-rate / half-rate animation radii² — 14 m / 40 m on potato + low
 let _freeze2 = Infinity; // squared distance beyond which far characters animate at ~4 Hz (game.lod.charFreezeDist())
 const _fallInfo = { type: 'fall' }, _killInfo = { type: 'fall' };
+const _po = { nx: 0, nz: 0, pen: 0, vx: 0, vz: 0, vehicle: null };   // vehicleOverlap result
 const _au = { position: null, volume: 1, pitch: 1 };
 
 class Character {
@@ -171,6 +187,10 @@ class Character {
     this._pvx = 0; this._pvy = 0; this._pvz = 0;          // velocity of the platform under the feet
     this._ragT = 0; this._ragDur = 0; this._getT = 0; this._deadT = 0; this._lie = 0; this._ragGy = NaN;
     this._q0 = new THREE.Quaternion(); this._p0 = new THREE.Vector3();
+    this._qT = new THREE.Quaternion(); this._pT = new THREE.Vector3(); this._colT = -1;   // death collapse (see _planCollapse)
+    this._fdx = 0; this._fdz = -1;                         // horizontal direction of the last knock-down push
+    this._gBody = null;                                    // body under the feet last fixed step (standing on a vehicle)
+    this._outT = 0; this._outX = 0; this._outZ = 0;        // downed under a vehicle: sliding out before getting up
     this._settle = false;
     this._hitCd = 0; this._pend = 0; this._pendBody = null; this._pendEntity = null;
     this._visible = true; this._lodHidden = false; this._seatParented = false;
@@ -387,6 +407,7 @@ class Character {
     b.velocity.x += ix; b.velocity.y += iy; b.velocity.z += iz;
     let hx = ix, hz = iz, hl = Math.hypot(hx, hz);
     if (hl < 0.3) { const a = this.yaw + Math.PI + (this.sys.game.rng.next() - 0.5) * 2; hx = Math.sin(a); hz = Math.cos(a); hl = 1; }
+    this._fdx = hx / hl; this._fdz = hz / hl;
     const spin = clamp(Math.hypot(ix, iz) * 0.9, 2.6, 9) / hl;   // up × dir: the head goes where the push goes
     b.angularVelocity.x += hz * spin; b.angularVelocity.z -= hx * spin;
     b.angularVelocity.y += (this.sys.game.rng.next() - 0.5) * 3;
@@ -431,6 +452,7 @@ class Character {
     }
     this.anim.in.seated = true;
     this._syncSeat();
+    this._stowWeapons(true);
     return true;
   }
 
@@ -444,15 +466,24 @@ class Character {
     let found = false;
     const seatW = _v2.copy(this.position); seatW.y = num(vp.y) + 1.0;
     const sides = side === 'right' ? ['right', 'left'] : ['left', 'right'];
-    for (let i = 0; i < 4 && !found; i++) {
-      if (i < 2) {
-        if (typeof v.doorPosition === 'function') v.doorPosition(sides[i], _v1);
-        else { const s = sides[i] === 'left' ? 1 : -1; _v1.set(vp.x + fz * 1.6 * s, vp.y, vp.z - fx * 1.6 * s); }
+    // (wave 3) a spot inside another vehicle's hull is never free (a car parked tight against the door): the doors
+    // further out, then behind / in front are tried before the roof
+    const footY = num(vp.y) - 0.6;
+    for (let i = 0; i < 6 && !found; i++) {
+      if (i < 4) {
+        const sd = sides[i & 1];
+        if (typeof v.doorPosition === 'function') v.doorPosition(sd, _v1);
+        else { const s = sd === 'left' ? 1 : -1; _v1.set(vp.x + fz * 1.6 * s, vp.y, vp.z - fx * 1.6 * s); }
+        if (i >= 2) {
+          // the same door, 1.3 m further out (past a car / post right next to it)
+          const ox = _v1.x - vp.x, oz = _v1.z - vp.z, ol = Math.hypot(ox, oz) || 1;
+          _v1.x += ox / ol * 1.3; _v1.z += oz / ol * 1.3;
+        }
       } else {
-        const half = (v.def && num(v.def.length, 4.5) || 4.5) * 0.5 + 0.9, s = i === 2 ? -1 : 1;
+        const half = (v.def && num(v.def.length, 4.5) || 4.5) * 0.5 + 0.9, s = i === 4 ? -1 : 1;
         _v1.set(vp.x + fx * half * s, vp.y, vp.z + fz * half * s);
       }
-      found = sys.spotFree(seatW, _v1, v.body);
+      found = sys.spotFree(seatW, _v1, v.body) && !sys.vehicleOverlap(_v1.x, footY, _v1.z, null, v, _po);
     }
     if (!found) _v1.set(vp.x, num(vp.y) + (v.def ? num(v.def.height, 1.5) : 1.5) + 0.1, vp.z);
     else _v1.y = sys.floorAt(_v1.x, num(vp.y) + 1.2, _v1.z, v.body);
@@ -489,10 +520,37 @@ class Character {
     }
     this.vehicle = null; this.seat = -1;
     this._seatParented = false;
+    this._stowWeapons(false);
     this.sys.root.add(this.group);
     this.anim.in.seated = false;
     this.anim.in.steer = 0;
     this._fitSeat(null, -1);
+  }
+
+  /**
+   * Seated in a vehicle the held weapon is stowed (hidden) so its barrel never pokes through the doors / roof — every
+   * vehicle kind, player and NPCs alike (there is no drive-by: a seated character aiming keeps it). Weapons attached
+   * while seated are caught too (checked every frame while seated); only meshes hidden here are shown again.
+   */
+  _stowWeapons(on) {
+    const L = this._stowList || (this._stowList = []);
+    if (!on) {
+      // restore everything hidden here, wherever it went meanwhile (a weapon switched while seated)
+      for (let i = 0; i < L.length; i++) { const o = L[i]; if (o.userData && o.userData.seatStowed) { o.visible = true; o.userData.seatStowed = false; } }
+      L.length = 0;
+      return;
+    }
+    const m = this.model;
+    for (let h = 0; h < 2; h++) {
+      const hand = h === 0 ? m.rightHand : m.leftHand;
+      const ch = hand && hand.children;
+      if (!ch) continue;
+      for (let i = 0; i < ch.length; i++) {
+        const o = ch[i], ud = o.userData;
+        if (!ud || !ud.weapon || !o.visible) continue;
+        o.visible = false; ud.seatStowed = true; L.push(o);
+      }
+    }
   }
 
   /** Hips → group origin offset while seated (sinks into the cushion when the cabin is low). */
@@ -582,7 +640,15 @@ class Character {
     this._pvx = this._pvy = this._pvz = 0;
     if (this._climbT >= 0) this._endClimb(this.body);
     if (this.swimming) this._setSwim(false);
-    if (this._phase === DEAD && !this.alive) { this.group.position.set(x, y, z); return; }
+    if (!this.alive && (this._phase === RAG || this._phase === DEAD)) {
+      // a corpse moved by a script stays a corpse: lying (collapse finishes) at the new spot, never stood up
+      if (this._phase === RAG) this._freezeDead();
+      const dx = x - this.position.x, dy = y - this.position.y, dz = z - this.position.z;
+      this.group.position.x += dx; this.group.position.y += dy; this.group.position.z += dz;
+      this._p0.x += dx; this._p0.y += dy; this._p0.z += dz; this._pT.x += dx; this._pT.y += dy; this._pT.z += dz;
+      this.position.set(x, y, z);
+      return;
+    }
     if (this._phase !== NORMAL) this._stand();
     if (this.body) this.sys.physics.setPose(this.body, x, y + H0, z);
     this.onGround = true;
@@ -724,6 +790,59 @@ class Character {
     this._removeBody();
     this.velocity.set(0, 0, 0);
     this.speed = 0;
+    this.anim.in.tumble = 0;
+    this._planCollapse();
+  }
+
+  /**
+   * Every corpse ends lying on the ground: a body frozen while still (partly) upright — balanced on its feet after a
+   * tumble, leaning on a wall / car, frozen without physics (far LOD, setPhysics(false), no physics world) — falls over
+   * from the feet (≈0.6 s, gravity-like ease-in) away from walls, face down when falling forwards, face up backwards.
+   * A body frozen lying but above the floor (physics removed mid-air) drops onto it. Runs in the DEAD phase update.
+   */
+  _planCollapse() {
+    const g = this.group, sys = this.sys, q = g.quaternion, o = g.position;
+    this._colT = -1;
+    if (this._seatParented) return;
+    _v1.set(0, 1, 0).applyQuaternion(q);
+    this._q0.copy(q); this._p0.copy(o);
+    const H = this.height * (this.look.scale || 1);
+    if (_v1.y < 0.45) {
+      // lying already: only make sure it rests on the floor
+      const mx = o.x + _v1.x * H * 0.5, mz = o.z + _v1.z * H * 0.5;
+      const gy = sys.floorAt(mx, Math.max(o.y, o.y + _v1.y * H) + 0.6, mz, null);
+      const ty = gy + 0.12 * (1 - Math.abs(_v1.y)) - Math.min(0, _v1.y * H);
+      if (Math.abs(ty - o.y) < 0.25) return;
+      this._qT.copy(q); this._pT.set(o.x, ty, o.z);
+      this._colT = 0;
+      return;
+    }
+    let hx = _v1.x, hz = _v1.z;
+    const hl = Math.hypot(hx, hz);
+    if (hl < 0.1) { hx = this._fdx; hz = this._fdz; } else { hx /= hl; hz /= hl; }
+    // fall where there is room for the body: the lean direction, the opposite one, then sideways
+    const fy = o.y + 0.45, L = H * 0.95;
+    let dx = hx, dz = hz;
+    for (let k = 0; k < 4; k++) {
+      const cx = k === 0 ? hx : k === 1 ? -hx : k === 2 ? -hz : hz, cz = k === 0 ? hz : k === 1 ? -hz : k === 2 ? hx : -hx;
+      if (!sys.ray(o.x, fy, o.z, o.x + cx * L, fy, o.z + cz * L, null)) { dx = cx; dz = cz; break; }
+    }
+    _v2.set(0, 0, 1).applyQuaternion(q);
+    const s = _v2.x * dx + _v2.z * dz > 0 ? -1 : 1;          // falling forwards → face down, backwards → face up
+    _v3.set(-dz * s, 0, dx * s); _v4.set(dx, 0, dz); _s1.set(0, s, 0);
+    _m4.makeBasis(_v3, _v4, _s1);
+    this._qT.setFromRotationMatrix(_m4);
+    let gy = sys.floorAt(o.x + dx * H * 0.5, o.y + 1.0, o.z + dz * H * 0.5, null);
+    if (!(Math.abs(gy - o.y) < 0.45)) gy = o.y;
+    this._pT.set(o.x, gy + 0.12, o.z);
+    this._colT = 0;
+  }
+
+  _updateCollapse(dt) {
+    const u = this._colT = Math.min(1, this._colT + dt / 0.6);
+    this.group.quaternion.slerpQuaternions(this._q0, this._qT, u * u);
+    this.group.position.lerpVectors(this._p0, this._pT, sstep(0, 1, u));
+    if (u >= 1) this._colT = -1;
   }
 
   _syncGroup() {
@@ -764,6 +883,16 @@ class Character {
       }
     }
 
+    // ---- never wedged inside / under a vehicle hull: pushed out sideways (see vehicleOverlap)
+    if (sys.pushOut && sys.vehicleOverlap(p.x, p.y - H0, p.z, this._gBody, null, _po)) {
+      const nx = _po.nx, nz = _po.nz, step = Math.min(_po.pen, 0.14);
+      p.x += nx * step; p.z += nz * step;
+      const vn = (v.x - _po.vx) * nx + (v.z - _po.vz) * nz;
+      if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
+      if (v.y < 0) v.y = 0;
+      b.aabbNeedsUpdate = true;
+    }
+
     // ---- ground probe
     if (this._jumpT > 0) this._jumpT -= h;
     _v1.set(p.x, p.y, p.z); _v2.set(p.x, p.y - H0 - PROBE, p.z);
@@ -793,6 +922,7 @@ class Character {
     }
     if (grounded) this._peakY = p.y; else if (p.y > this._peakY) this._peakY = p.y;
     this.onGround = grounded;
+    this._gBody = grounded && hit ? hit.body : null;
     this._pvx = pvx; this._pvy = pvy; this._pvz = pvz;
 
     // ---- horizontal: approach the desired velocity with limited acceleration
@@ -814,9 +944,21 @@ class Character {
     const hit = sys.physics.raycast(_v1, _v2, sys.groundRay);
     const near = hit && hit.distance < 0.62;
     this._ragGy = hit ? hit.point.y : NaN;
+    // body up axis (local +Y in world space)
+    const q = b.quaternion;
+    const ux = 2 * (q.x * q.y - q.w * q.z), uy = 1 - 2 * (q.x * q.x + q.z * q.z), uz = 2 * (q.y * q.z + q.w * q.x);
+    const tip = !this.alive && uy > 0.35 && this._ragT > 0.06;
+    if (tip) {
+      // a dead body never stays balanced on its feet: it topples over (the way it leans / was pushed)
+      let hx = ux, hz = uz;
+      const hl = Math.hypot(hx, hz);
+      if (hl < 0.08) { hx = this._fdx; hz = this._fdz; } else { hx /= hl; hz /= hl; }
+      const acc = 16 * h * Math.min(1, uy * 1.6);
+      w.x += hz * acc; w.z -= hx * acc;
+    }
     if (near) {
       // the character material is friction-free: scrub the slide and the roll while lying on something
-      const k = Math.exp(-3.2 * h), ka = Math.exp(-4.5 * h);
+      const k = Math.exp(-3.2 * h), ka = Math.exp(-(tip ? 0.8 : 4.5) * h);
       v.x *= k; v.z *= k; w.x *= ka; w.y *= ka; w.z *= ka;
     }
     const sea = sys.seaLevel;
@@ -834,9 +976,22 @@ class Character {
     const sp = Math.hypot(v.x, v.y, v.z), ws = Math.hypot(w.x, w.y, w.z);
     const calm = near && sp < 0.7 && ws < 1.4;
     if (this.alive) {
-      // never stand up inside a car that stopped on top of the body
-      if (((this._ragT > this._ragDur && calm) || this._ragT > this._ragDur + 3.5) && !sys.vehicleOver(p.x, p.y, p.z)) this._startGetup();
-    } else if ((this._ragT > 1.0 && calm) || this._ragT > 7) this._settle = true;
+      // never stand up inside a car that stopped on top of the body: slide out from under it first (≤ 1 s), then get up
+      const due = this._ragT > this._ragDur;
+      if (this._outT > 0 || (due && sys.pushOut && sys.vehicleOverlap(p.x, p.y - 0.6, p.z, null, null, _po))) {
+        if (this._outT <= 0) {
+          this._outT = 1.2;
+          const d = Math.min(_po.pen, 4) + 0.15;
+          this._outX = p.x + _po.nx * d; this._outZ = p.z + _po.nz * d;
+        }
+        this._outT -= h;
+        const dx = this._outX - p.x, dz = this._outZ - p.z, dl = Math.hypot(dx, dz), st = Math.min(dl, 5 * h);
+        if (dl > 1e-4) { p.x += dx / dl * st; p.z += dz / dl * st; }
+        v.x = 0; v.z = 0; w.x *= 0.8; w.y *= 0.8; w.z *= 0.8;
+        b.aabbNeedsUpdate = true;
+        if (dl < 0.05 || this._outT <= 0) { this._outT = 0; if (!sys.vehicleOverlap(p.x, p.y - 0.6, p.z, null, null, _po) || this._ragT > this._ragDur + 6) this._startGetup(); }
+      } else if (((due && calm) || this._ragT > this._ragDur + 3.5) && (sys.pushOut || !sys.vehicleOver(p.x, p.y, p.z))) this._startGetup();
+    } else if ((this._ragT > 1.0 && calm && uy < 0.5) || (this._ragT > 1.5 && calm) || this._ragT > 6) this._settle = true;   // still upright: _planCollapse
     this._px = p.x; this._pz = p.z;
   }
 
@@ -1169,8 +1324,10 @@ class Character {
     if (v) {
       if (v.alive === false && this.alive && v.group && !v.group.parent) { this.exitVehicle('left'); return; }
       this._syncSeat();
+      this._stowWeapons(!this._aim);
     } else if (this._phase === DEAD) {
       this._deadT += dt;
+      if (this._colT >= 0) this._updateCollapse(dt);
     } else {
       const b = this.body;
       if (b) {
@@ -1216,7 +1373,7 @@ class Character {
       if (near !== this._skinNear) { this._skinNear = near; this.skin.setNear(near); }
       if (near) _skinned++;
     }
-    if (this._phase === DEAD && this._deadT > 1.6) return false;           // settled corpse: pose is final
+    if (this._phase === DEAD && this._deadT > 1.6 && this._colT < 0 && this.anim.w.rag > 0.985) return false;   // settled corpse: pose is final
     _sphere.center.set(this.position.x, this.position.y + 0.9, this.position.z); _sphere.radius = 1.5;
     if (!_frustum.intersectsSphere(_sphere) || (_cull && d2 > 400 && _cull.isOccluded(this.group))) { if (this._adt > 0.25) { this._adt = 0.25; this._adist = 0; } return false; }
     const every = (d2 < _full2 || this.kind === 'player') ? 1 : d2 < _half2 ? 2 : d2 < _freeze2 ? 4 : 16;
@@ -1328,6 +1485,7 @@ export function createCharacters(game) {
     hitInfo: { type: 'vehicle', source: null, direction: new THREE.Vector3(), point: new THREE.Vector3(), runOver: false },
     runInfo: { type: 'vehicle', source: null, direction: new THREE.Vector3(), point: new THREE.Vector3(), runOver: true },
     seaLevel: -0.5,
+    pushOut: true,      // characters are pushed out of vehicle hulls / slide out from under a parked car (false: A/B tests)
     stats: { updateMs: 0, fixedMs: 0, animated: 0, visible: 0, skinned: 0 },
     skins: null,
 
@@ -1491,6 +1649,53 @@ export function createCharacters(game) {
     massFactor(ent, body) {
       const m = num(ent && ent.def && ent.def.mass, num(body && body.mass, 1400)) || 1400;
       return clamp(Math.sqrt(m / 1400), 0.75, 2.6);
+    },
+
+    /**
+     * A character standing at feet point (x, footY, z) overlaps a vehicle hull (footprint def.length × def.width turned by
+     * its yaw, height from the body's AABB): out { nx, nz } = unit push direction to the nearest free side (walls / other
+     * cars checked by a ray, else the next side), pen = metres to clear the hull (+ radius), vx / vz = that vehicle's
+     * velocity, vehicle. Ignores boats (decks), the vehicle stood on (`standOn` body) and `ignore`. → bool.
+     */
+    vehicleOverlap(x, footY, z, standOn, ignore, out) {
+      const vl = game.vehicles && !game.vehicles.isStub ? game.vehicles.list : null;
+      if (!Array.isArray(vl) || !vl.length) return false;
+      let best = null, bestPen = 0;
+      for (let i = 0; i < vl.length; i++) {
+        const v = vl[i], d = v && v.def, b = v && v.body;
+        if (!d || !b || !v.position || v === ignore || b === standOn || d.kind === 'boat' || b.world === null) continue;
+        const dx = x - v.position.x, dz = z - v.position.z, hl = num(d.length, 4.5) * 0.5, hw = num(d.width, 1.8) * 0.5;
+        if (dx * dx + dz * dz > (hl + 1) * (hl + 1)) continue;
+        const ab = b.aabb; if (b.aabbNeedsUpdate) b.updateAABB();
+        const top = ab.upperBound.y, bot = ab.lowerBound.y;
+        if (!(top > bot) || footY > top - 0.35 || footY + 1.7 < bot + 0.05) continue;     // on the roof / bed, or below it
+        const fx = Math.sin(num(v.yaw)), fz = Math.cos(num(v.yaw));
+        const lz = dx * fx + dz * fz, lx = dx * fz - dz * fx;                             // local: +z forward, +x left
+        const ox = hw + 0.12 - Math.abs(lx), oz = hl + 0.12 - Math.abs(lz);
+        if (ox <= 0 || oz <= 0) continue;                                                  // outside the hull (+ a margin)
+        const pen = Math.min(ox, oz);
+        if (best && pen <= bestPen) continue;
+        best = v; bestPen = pen;
+        // candidate exits: nearest side first, then the opposite side, then the other axis (both ways)
+        const sx = lx >= 0 ? 1 : -1, sz = lz >= 0 ? 1 : -1;
+        const px = hw + 0.42 - Math.abs(lx), pz = hl + 0.42 - Math.abs(lz);
+        const nearX = ox <= oz;
+        let chosen = false;
+        for (let k = 0; k < 4 && !chosen; k++) {
+          const ax = (k < 2) === nearX;                          // push along local x?
+          const sg = k % 2 === 0 ? 1 : -1;
+          const dist = ax ? (sg > 0 ? px : hw * 2 + 0.42 - px + 0.42) : (sg > 0 ? pz : hl * 2 + 0.42 - pz + 0.42);
+          const lnx = ax ? sx * sg : 0, lnz = ax ? 0 : sz * sg;
+          const wx = lnx * fz + lnz * fx, wz = -lnx * fx + lnz * fz;   // local → world (left = (fz, -fx), fwd = (fx, fz))
+          const ex = x + wx * dist, ez = z + wz * dist;
+          // the exit spot must be clear (walls, other cars) at knee height; rays start outside this hull's footprint
+          const sxw = x + wx * (dist - 0.45), szw = z + wz * (dist - 0.45);
+          if (k < 3 && sys.ray(sxw, footY + 0.5, szw, ex + wx * 0.35, footY + 0.5, ez + wz * 0.35, b)) continue;
+          out.nx = wx; out.nz = wz; out.pen = dist; chosen = true;
+        }
+        out.vx = v.velocity ? num(v.velocity.x) : 0; out.vz = v.velocity ? num(v.velocity.z) : 0; out.vehicle = v;
+      }
+      return !!best;
     },
 
     /** True when a vehicle body covers (x, z) at about height y. */

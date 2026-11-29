@@ -16,6 +16,10 @@
 // prompt "Uçağa bin"; once seated the input context is 'air', the camera follows in 'aircraft' mode and the plane maps
 // input.air through plane.applyInput(); 'interact' leaves only when plane.canExit (on the wheels below 20 km/h, or
 // sinking) — otherwise a notice says to slow down. The 'air' context is re-asserted if a menu restored 'vehicle'.
+// Boarding a parked plane: offered within AIR_REACH m of its footprint (fuselage + wings, any side, under the high wing
+// too), the pilot walks to the door on the side they stand on; when the plane's own collider (wing, prop, tail) blocks
+// the way the walk snaps to the door (no progress for AIR_STALL s, or AIR_WALK s in all), and holding the stick towards
+// the plane while tapping "Uçağa bin" does not cancel it (only pushing away does).
 //
 // Two-wheelers / boats (vehicleDefs kind 'bike' / 'boat'): own prompts ("Motosiklete bin", "Tekneye bin"); boats are
 // boarded at once (no walk to a door over the water) — also while swimming next to them (only boats are offered then);
@@ -39,7 +43,11 @@ const TXT_ENTER = 'Araca bin', TXT_EXIT = 'Araçtan in', TXT_LOCKED = 'Araç kil
 const TXT_ENTER_BIKE = 'Motosiklete bin', TXT_ENTER_BOAT = 'Tekneye bin', TXT_ENTER_JET = 'Jet skiye bin', BOARD_RANGE = 2.6;
 const enterText = (v) => (v.isAircraft ? TXT_ENTER_AIR : v.isBoat ? (v.def && v.def.body === 'jetski' ? TXT_ENTER_JET : TXT_ENTER_BOAT) : v.isBike ? (v.def && v.def.pedal ? 'Bisiklete bin' : TXT_ENTER_BIKE) : TXT_ENTER);
 const TXT_ENTER_AIR = 'Uçağa bin', TXT_EXIT_AIR = 'Uçaktan in', TXT_SLOW_AIR = 'İnmek için yere in ve 20 km/sa altına yavaşla';
+const AIR_REACH = 2.6;          // m from the plane's footprint (fuselage / wing rectangles) to offer "Uçağa bin"
+const AIR_WALK = 1.8, AIR_STALL = 0.4;
 
+/** Distance from (along, across) to the rectangle along ∈ [a0, a1], |across| ≤ half (0 inside). */
+const rectGap = (along, across, a0, a1, half) => Math.hypot(Math.max(0, a0 - along, along - a1), Math.max(0, Math.abs(across) - half));
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
 const speedOf = (name, d) => { const v = CH[name]; return typeof v === 'number' && v > 0 ? v : d; };
 const trySet = (o, k, v) => { try { o[k] = v; } catch (err) { /* read-only on the other module: its own bookkeeping wins */ } };
@@ -51,7 +59,7 @@ export function createVehicleControl(game, player, state) {
   const evEnter = { vehicle: null }, evExit = { vehicle: null }, evJack = { vehicle: null, victim: null };
   const doorSound = { position: _door, delay: 0 }, closeSound = { position: _door, delay: 0.32 };
 
-  const seq = { phase: 'none', vehicle: null, side: 'left', t: 0, jack: null };
+  const seq = { phase: 'none', vehicle: null, side: 'left', t: 0, jack: null, bestD: Infinity, stall: 0 };
   let candidate = null, scanT = 0, promptShown = null, hintShown = null;
   let reverse = false, holdT = 0, hornOn = false, lastVehicle = null;
 
@@ -123,6 +131,15 @@ export function createVehicleControl(game, player, state) {
         if (score < best) { best = score; candidate = v; }
         continue;
       }
+      if (v.isAircraft) {
+        // planes: board from anywhere close to the hull or a wing (the doors are hard to reach past wings / struts)
+        const d = airGap(v, p);
+        if (d > AIR_REACH || Math.abs(v.position.y - p.y) > 3.2 || Math.abs(num(v.speed)) > 3 || v.sinking) continue;
+        const ax = v.position.x - p.x, az = v.position.z - p.z, al = Math.hypot(ax, az) || 1;
+        const score = d - 1.4 * ((ax * fx + az * fz) / al) - 0.3;
+        if (score < best) { best = score; candidate = v; }
+        continue;
+      }
       const dx = v.position.x - p.x, dz = v.position.z - p.z, reach = ENTER_RANGE + num(v.def && v.def.length, 4.5) * 0.5 + 1.5;
       if (dx * dx + dz * dz > reach * reach || Math.abs(v.position.y - p.y) > 2.5) continue;
       if (Math.abs(num(v.speed)) > 6) continue;
@@ -133,6 +150,21 @@ export function createVehicleControl(game, player, state) {
       const score = d - 1.4 * ((dx * fx + dz * fz) / len);      // prefer the one in front
       if (score < best) { best = score; candidate = v; }
     }
+  }
+
+  /** Horizontal distance (m) from p to an aircraft's footprint: fuselage strip + wing rectangle, heading frame. */
+  function airGap(v, p) {
+    const h = num(v.heading, num(v.yaw)), sh = Math.sin(h), chh = Math.cos(h), def = v.def || {};
+    const dx = p.x - v.position.x, dz = p.z - v.position.z;
+    const along = dx * sh + dz * chh, across = dx * chh - dz * sh;          // + forward, + left (local +X)
+    const nose = num(def.nose, 3.5), tail = num(def.tail, 4.3), span = num(def.span, 9);
+    const wz = def.kind === 'jet' ? -0.9 : 0.25;
+    return Math.min(rectGap(along, across, -tail, nose, 0.85), rectGap(along, across, wz - 0.9, wz + 0.9, span * 0.5));
+  }
+  /** Which door of a plane the player is beside: the side of the fuselage they stand on. */
+  function airSide(v, p) {
+    const h = num(v.heading, num(v.yaw));
+    return (p.x - v.position.x) * Math.cos(h) - (p.z - v.position.z) * Math.sin(h) >= 0 ? 'left' : 'right';
   }
 
   // ------------------------------------------------------------------ entering
@@ -193,8 +225,9 @@ export function createVehicleControl(game, player, state) {
     if (v.isBoat) { seq.side = 'left'; return seat(v, v.driver && v.driver !== ch ? v.driver : null); }   // step / climb aboard
     seq.vehicle = v; seq.t = 0; seq.phase = 'walk';
     seq.jack = v.driver && v.driver !== ch ? v.driver : null;
-    seq.side = 'left';
-    if (!seq.jack) {
+    seq.side = 'left'; seq.bestD = Infinity; seq.stall = 0;
+    if (v.isAircraft) seq.side = airSide(v, ch.position);
+    else if (!seq.jack) {
       door(v, 'left', _door); door(v, 'right', _door2);
       const p = ch.position;
       if (Math.hypot(_door2.x - p.x, _door2.z - p.z) + 0.8 < Math.hypot(_door.x - p.x, _door.z - p.z)) seq.side = 'right';
@@ -219,8 +252,21 @@ export function createVehicleControl(game, player, state) {
     if (seq.phase === 'walk') {
       const inp = game.input;
       const push = Math.hypot(num(inp.moveX), num(inp.moveY));
-      if (d > 9 || Math.abs(num(v.speed)) > 7 || (push > 0.6 && seq.t > 0.35)) { abort(); return; }   // car left, or the player changed their mind
-      if (d < 0.5 || seq.t > WALK_TIMEOUT) {
+      let away = push > 0.6 && seq.t > 0.35;
+      if (away && v.isAircraft && d > 1e-3) {
+        // a plane: only a push away from the door cancels (the thumb often still rests on the stick when tapping)
+        const f = game.cameraRig.forwardXZ, fx = f && typeof f.x === 'number' ? f.x : 0, fz = f && typeof f.z === 'number' ? f.z : 1;
+        const wx = fx * num(inp.moveY) - fz * num(inp.moveX), wz = fz * num(inp.moveY) + fx * num(inp.moveX);
+        away = (wx * dx + wz * dz) / (d * (Math.hypot(wx, wz) || 1)) < -0.3;
+      }
+      if (d > (v.isAircraft ? 14 : 9) || Math.abs(num(v.speed)) > 7 || away) { abort(); return; }   // car left, or the player changed their mind
+      let stuck = false;
+      if (v.isAircraft) {
+        // the plane's own collider (wing, prop, tail) may stand between the pilot and the door: no progress → snap
+        if (d < seq.bestD - 0.05) { seq.bestD = d; seq.stall = 0; } else seq.stall += dt;
+        stuck = seq.stall > AIR_STALL || seq.t > AIR_WALK;
+      }
+      if (d < 0.5 || seq.t > WALK_TIMEOUT || stuck) {
         if (d >= 0.5) ch.teleport(_door.x, num(_door.y, p.y), _door.z, yawIn);
         ch.move(0, 0, 0); ch.face(yawIn);
         seq.phase = 'door'; seq.t = 0;
