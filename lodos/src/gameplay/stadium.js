@@ -382,7 +382,10 @@ export function createStadium(game) {
     });
     let id = null;
     try { id = await eu.pick({ kicker: 'Etkinlik seç', title: 'Kadıköy Stadyumu', sub: 'Bu akşam tribünler dolu. Bileti al, sahaya çık.', items }); } finally { picking = false; game.player.frozen = false; }
-    if (id) start(id);
+    // optional self-bet card first (gameplay/streetRaces.js offerBet)
+    const bet = id && real(game.streetRaces) && typeof game.streetRaces.offerBet === 'function' ? game.streetRaces : null;
+    if (bet) await bet.offerBet('stadium', id, () => start(id));
+    else if (id) start(id);
     return id;
   }
 

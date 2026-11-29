@@ -94,7 +94,12 @@ export function createFootControl(game, player, state) {
   // body stats / skills (gameplay/fitness.js): stamina gates the sprint, fat slows it, weapon skill widens the assist range
   const fit = () => { const f = game.fitness; return f && f.isStub !== true ? f : null; };
   const sprintOk = () => { const f = fit(); return !f || typeof f.canSprint !== 'function' || f.canSprint() !== false; };
-  const sprintSpeed = () => { const f = fit(); const v = f && typeof f.sprintSpeed === 'function' ? f.sprintSpeed(SPRINT) : SPRINT; return typeof v === 'number' && v > 1 && v < 14 ? v : SPRINT; };
+  const sprintSpeed = () => {
+    const f = fit(); const v = f && typeof f.sprintSpeed === 'function' ? f.sprintSpeed(SPRINT) : SPRINT;
+    // heavy robbery loot (gameplay/robbery.js sprintMul 0.6..1) slows the sprint
+    const rb = game.robbery, k = rb && !rb.isStub && typeof rb.sprintMul === 'number' && rb.sprintMul > 0.3 && rb.sprintMul < 1 ? rb.sprintMul : 1;
+    return (typeof v === 'number' && v > 1 && v < 14 ? v : SPRINT) * k;
+  };
   const assistMul = (wid) => { const f = fit(); const v = f && typeof f.assistRange === 'function' ? f.assistRange(wid) : 1; return typeof v === 'number' && v > 0.3 && v < 3 ? v : 1; };
   const WALK = speedOf('WALK', 1.6), RUN = speedOf('RUN', 5.2), SPRINT = speedOf('SPRINT', 7.2);
   const cross = createCrosshair(game);

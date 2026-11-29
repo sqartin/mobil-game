@@ -582,7 +582,8 @@ export function createCasinoUI(game, bank) {
       const dt = Math.min(0.1, realDt);
       safe(() => views[cur].tick(dt));
       const input = game.input;
-      if (input && input.context !== 'menu' && typeof input.setContext === 'function') safe(() => input.setContext('menu'));
+      // a view may have closed the panel inside tick(): never lock the controls back into 'menu' after that
+      if (root && input && input.context !== 'menu' && typeof input.setContext === 'function') safe(() => input.setContext('menu'));
     },
     refresh() { wallet(); statsLine(); },
     dispose() { close(true); window.removeEventListener('keydown', onKey, true); safe(offBack); if (layer) layer.remove(); layer = null; },

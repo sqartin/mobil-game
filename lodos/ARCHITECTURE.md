@@ -577,3 +577,43 @@ system init. **Every use must keep a procedural fallback** for when `game.assets
   brake upgrades via a per-vehicle handling clone (`vehicle.sim.H`), bass boost (`vehicle.bassBoost` → lowshelf in
   `audio/radio.js`, scaled by the radio volume). Hızlı Boya: refused while `wanted.state === 'pursuit'`, else door, fade,
   repair + random colour + wanted cleared, 100 ₺ (first visit free; save key `modShop`).
+
+## Robbery v1 — banks, kuyumcu, hold-ups, cash truck (`gameplay/robbery.js`, system `robbery` after `tankGun`)
+- Data / balance `robberyData.js` (BANKS ×4: Levent, Beşiktaş | Üsküdar, Kadıköy; JEWELLERS ×3; SHOPS ×4 büfe / bakkal /
+  benzinlik; FENCES ×2; TRUCK; COOLDOWN; STARS), rooms `world/robberyRooms.js` ('bank', 'jeweller', 'bufe', 'bakkal',
+  'benzin', 'fence' → `interiorRooms.ROOM_BUILDERS`, spec `rob` block), HUD card `robberyUI.js` (in `.lh-tc`), truck
+  `robberyTruck.js`. Places via `gameplay/venues.js` (own instance; buildings are never shared between venues instances,
+  `add({ avoid, canEnter })`); map badges 'bank' / 'jewel' / 'fence' / 'cashvan' registered into minimapIcons PLACE.
+- Any robbable room of `activities.interiors` (my kinds + Boğaz Burger 'food'): drawing a gun starts the robbery
+  (wanted.suppressed while inside); aiming at a teller / cashier fills the drawer meter → cash into the BAG. Bank: guard
+  (fights 75 %), manager escort to the keypad / thermal drill (interact taps, heat band) / C4 (bought from the fence,
+  eventUI action plate) / rocket; vault pallets (heavy: `robbery.sprintMul` → playerFoot sprint), deposit boxes; alarm
+  timer → cordon + special forces inside. Kuyumcu: smash cases (interact, punch, gunshot), grab jewels, owner may shoot.
+- Leaving: wanted STARS (+1 timer / kills), police.force roadblock / cars / swat, holdMin. The bag is paid out only when
+  the wanted level drops to 0 (or Pay'n'Spray, owned home, garage); wasted → 40 % dropped as money pickups, busted → lost.
+  Jewels → stash (save key `robbery`) → fence at 62 % × daily swing. Sites close COOLDOWN game days. Radio news: radio.js
+  `{haber}` asks `robbery.headline()`.
+- Shared hooks: `SHOP_KINDS[kind].quiet` (interiors skips its "closed" note), venues `TAKEN_ALL`.
+
+## Money side-activities — fights, street races, bets, kahvehane (`gameplay/fights.js`, `streetRaces.js`, `kahvehane.js`)
+- Registered after `gym`: `fights`, `streetRaces`, `kahvehane`. Rooms `fightclub` / `boxhall` / `kahvehane` in
+  `gameplay/fightRooms.js` (ROOM_BUILDERS, `spec.ring`, `spec.spots`), venues through `gameplay/venues.js`; map badges
+  `fight` (glove), `streetrace` (chequered ₺ flag), `tavla` (board) from `gameplay/earnIcons.js` (minimapIcons GLYPH_EXTRA);
+  `SHOP_KINDS` entries `fightclub` / `boxhall` / `kahvehane` (titles only, never POI-matched).
+- Fights: Kazan Dairesi (fight club under Demirhane Çay Ocağı, sanayi, 20:00–06:00, ladder of 7) and Haliç Boks Gecesi
+  (Haliç Spor Arenası, 18:00–02:00, ladder of 5, boxing rules). Data / odds / payouts: `fightData.js` (rating from Kas /
+  Dayanıklılık / style / wins → win chance → decimal odds). Bout: `fightEngine.js` — real `combat.melee` strikes; for the
+  bout it wraps `combat.modifiers` (stamina cost, tired = softer + slower, boxing swaps kicks / knees / elbows, downed
+  swings do nothing) and converts `'character:damaged'` into fight HP (health given back: nobody dies in the ring),
+  block (guard overlay on `anim.overlay`), dodge (i-frames), güreşçi takedown, knockdowns (ragdoll + referee count, the
+  player mashes fire), KO / TKO / points decision, rounds + rest. HUD `fightUI.js` (bars, clock, count, BLOK / KAÇ /
+  PES ET through a high touch zone). Spectator NPC-vs-NPC bouts with bets (ATLA = result by HP share + rating). Lost =
+  injured (health 22, 150 ₺ doctor), never wasted. Save key `fights`.
+- Street races: 3 night meets (21:00–05:00), wager 500–20.000 ₺ (pot = stake × racers) or pink slip (1 v 1, own car vs
+  the rival's tuned car → owned-home garage slot via `property.storeVehicle`, else parked nearby; lost = own car gone);
+  rivals tuned with `modShop.apply`; police may spot the race (1–2 stars, no suppression). Self-bets on the open races /
+  stadium events: `races.js` and `stadium.js` call `game.streetRaces.offerBet(kind, id, startFn)` before a start (card
+  only with ≥ 500 ₺), settled on `race:finished` / `stadium:finished`, lost on fail / abort. Stadium "Seyirci bahsi":
+  4 AI cars race 3 laps of an oval on the pitch (TrackDriver), bet on one, skip to the result. Save key `streetRaces`.
+- Kahvehane: Üsküdar + Beşiktaş (07:00–01:00). Tavla (`tavla.js` rules + heuristic AI, board in `kahvehaneUI.js`,
+  #earn-layer z 28): win ×2, mars ×3; bilek güreşi ladder (tap meter, push ∝ Kas); çay 5 ₺ +5 can. Save key `kahvehane`.

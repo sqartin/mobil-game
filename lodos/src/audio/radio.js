@@ -208,7 +208,7 @@ export function createRadio(game, host) {
         case 'semt': return district();
         case 'yildiz': return String(wantedLevel());
         case 'aranan': return WANTED_PHRASE[wantedLevel()];
-        case 'haber': { const lv = wantedLevel(); return lv > 0 ? fill(NEWS_CRIME[Math.floor(Math.random() * NEWS_CRIME.length)], st) : NEWS[Math.floor(Math.random() * NEWS.length)]; }
+        case 'haber': { const rb = game.robbery && !game.robbery.isStub && typeof game.robbery.headline === 'function' ? game.robbery.headline() : null; if (rb) return rb; const lv = wantedLevel(); return lv > 0 ? fill(NEWS_CRIME[Math.floor(Math.random() * NEWS_CRIME.length)], st) : NEWS[Math.floor(Math.random() * NEWS.length)]; }
         case 'istasyon': return st ? st.name : '';
         case 'frekans': return st ? st.freq : '';
         case 'dj': return st ? st.dj : '';

@@ -101,7 +101,8 @@ export function createRadioHud(game, layer, bottom) {
   let rect = null, zoneOff = null, hookT = 0;
   const zone = {
     high: true,           // tested before the on-screen controls (only while the name is shown: a small top-centre box)
-    hit(cx, cy) { return st.nameT > -1.2 && !!rect && cx >= rect.left - 12 && cx <= rect.right + 12 && cy >= rect.top - 10 && cy <= rect.bottom + 10; },
+    // never over a modal event card (gameplay/eventUI.js picker / results): the card's own zone must get the tap
+    hit(cx, cy) { const eu = game.jobs && !game.jobs.isStub ? game.jobs.ui : null; if (eu && (eu.isPicking || eu.resultsOpen)) return false; return st.nameT > -1.2 && !!rect && cx >= rect.left - 12 && cx <= rect.right + 12 && cy >= rect.top - 10 && cy <= rect.bottom + 10; },
     down(id, cx, cy) { onDown({ clientX: cx, clientY: cy, stopPropagation() {} }); },
     move() {},
     up(id, cx, cy, cancelled) { if (cancelled) { tracking = false; return; } onUp({ clientX: cx, clientY: cy, stopPropagation() {} }); },

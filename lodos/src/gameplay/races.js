@@ -250,6 +250,9 @@ export function createRaces(game) {
         const u = U();
         if (real(game.missions) && game.missions.active) { if (u) u.notify(TXT_BUSY_LONG, { seconds: 3.5 }); return; }
         if (real(game.wanted) && num(game.wanted.level) > 0) { if (u) u.notify('Peşinde polis varken yarış olmaz. Önce polisi atlat.', { seconds: 3 }); return; }
+        // optional self-bet card first (gameplay/streetRaces.js offerBet: none / 500 … 5.000 ₺ on yourself)
+        const bet = real(game.streetRaces) && typeof game.streetRaces.offerBet === 'function' ? game.streetRaces : null;
+        if (bet) { bet.offerBet('race', r.id, () => start(r.id)); return; }
         if (!start(r.id) && u) u.notify('Yarış şu an başlatılamıyor.', { seconds: 2.5 });
       } });
     } else eu.release('races');

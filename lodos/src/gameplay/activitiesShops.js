@@ -31,6 +31,18 @@ export const SHOP_KINDS = Object.freeze({
   tattoo: { title: 'Dövmeci', sub: 'Mürekkep Atölyesi', brand: 'Dövme Stüdyosu', staff: 'Dövmeci', talk: 'Koltuğa otur', color: 0xa45cff, accent: '#b47cff', blipLabel: 'Dövmeci', match: () => false },
   lokanta: { title: 'Lokanta', sub: 'Randevu', brand: 'Lokanta', staff: 'Garson', talk: 'Masaya geç', color: 0xe86a8a, accent: '#e86a8a', blipLabel: 'Lokanta', match: () => false },
   club: { title: 'Gece Kulübü', sub: 'Randevu', brand: 'Gece Kulübü', staff: 'DJ', talk: 'Dans et', color: 0xff3fa4, accent: '#ff3fa4', blipLabel: 'Gece kulübü', match: () => false },
+  // --- money side-activities (gameplay/fights.js, kahvehane.js; rooms in gameplay/fightRooms.js): venues, never POI-matched
+  fightclub: { title: 'Kazan Dairesi', sub: 'Yeraltı dövüş kulübü', brand: 'Kazan Dairesi', staff: 'Bahisçi', talk: 'Konuş', color: 0xb3261e, accent: '#e0553d', blipLabel: 'Dövüş kulübü', match: () => false },
+  boxhall: { title: 'Haliç Spor Arenası', sub: 'Boks gecesi', brand: 'Haliç Spor Arenası', staff: 'Organizatör', talk: 'Konuş', color: 0x1e4fa8, accent: '#4f8ad9', blipLabel: 'Boks gecesi', match: () => false },
+  kahvehane: { title: 'Kahvehane', sub: 'Tavla · Bilek güreşi', brand: 'Kahve Ocağı', staff: 'Ocakçı', talk: 'Konuş', color: 0x7a4a1e, accent: '#c98a3a', blipLabel: 'Kahvehane', match: () => false },
+  // --- robbery places (gameplay/robbery.js; rooms in world/robberyRooms.js): never matched by a POI; quiet = interiors
+  //     does not post its "closed" note when the staff is scared (the robbery HUD speaks instead)
+  bank: { title: 'Banka', sub: 'Şube', staff: 'Veznedar', talk: 'Vezneye git', color: 0x2f6fb8, accent: '#2f6fb8', blipLabel: 'Banka', quiet: true, match: () => false },
+  jeweller: { title: 'Kuyumcu', sub: 'Mücevherat', staff: 'Kuyumcu', talk: 'Vitrinlere bak', color: 0xc9a227, accent: '#c9a227', blipLabel: 'Kuyumcu', quiet: true, match: () => false },
+  bufe: { title: 'Büfe', sub: 'Tost · Ayran · Gazete', staff: 'Büfeci', talk: 'Bir şey al', color: 0xff8a3d, accent: '#ff8a3d', blipLabel: 'Büfe', quiet: true, match: () => false },
+  bakkal: { title: 'Bakkal', sub: 'Mahalle bakkalı', staff: 'Bakkal', talk: 'Bir şey al', color: 0x4fb35a, accent: '#4fb35a', blipLabel: 'Bakkal', quiet: true, match: () => false },
+  benzin: { title: 'Benzinlik Market', sub: 'Akaryakıt · Market', staff: 'Kasiyer', talk: 'Bir şey al', color: 0x2f9bd8, accent: '#2f9bd8', blipLabel: 'Benzinlik', quiet: true, match: () => false },
+  fence: { title: 'Tefeci', sub: 'Hurda · Rehin', staff: 'Tefeci', talk: 'Pazarlık et', color: 0x9a7b4f, accent: '#9a7b4f', blipLabel: 'Tefeci', quiet: true, match: () => false },
   clothes: { title: 'Kıyafetçi', sub: 'Moda Butik', brand: 'Moda Butik', staff: 'Satış danışmanı', talk: 'Kıyafetlere bak', color: 0x9b7bff, accent: '#b39bff', blipLabel: 'Kıyafetçi', match: byName(/^clothing_store(_\d+)?$/, ['clothing_store', 'clothes', 'clothing']) },
 });
 

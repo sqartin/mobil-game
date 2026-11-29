@@ -5,7 +5,9 @@
 // spot in front of the door into a walk-in zone that enters a world/interiors.js room (kind = venue.room).
 //   pure: findSite(world, target {x,z}, { taken, avoid }) → { building, door { x, y, z, nx, nz, yaw }, x, z } | null
 //   createVenues(game, { interiors() → interiors API, kinds }) → {
-//     add({ id, room, name, sub, color, badge, label, target: {x,z}, blip }) → venue | null (site + zone + blip),
+//     add({ id, room, name, sub, color, badge, label, target: {x,z}, blip, avoid?: [{ x, z, r }] (extra points to keep
+//         clear of), canEnter?(venue) → bool }) → venue | null (site + zone + blip); buildings are never shared between
+//         venues instances (module-level taken set),
 //     list, byId(id), near (venue the player stands in, or null), update(dt) (walk-in detection while on foot),
 //     enter(id) → bool, door(id) → door data, dispose() }
 //   venue = { id, room, name, sub, color, badge, x, z (walk-in point), yaw, door, zone (interiors zone object), blip }
@@ -17,6 +19,8 @@ import { pointInRect } from '../world/layoutGeom.js';
 const real = (s) => !!s && s.isStub !== true;
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const WALK_R = 0.95, SHOW_R = 260;
+/** Buildings taken by ANY venues instance (casino / salon / dating / robbery …), so two modules never share a facade. */
+const TAKEN_ALL = new Set();
 
 function buildingsOf(world) {
   const l = world && (world.layout || (world.data && world.data.layout));
@@ -127,9 +131,10 @@ export function createVenues(game, { interiors, kinds } = {}) {
 
   function add(o) {
     if (!real(game.world) || list.some((v) => v.id === o.id)) return null;
-    const site = safe(() => findSite(game.world, o.target, { taken, avoid: avoidPoints(), radius: o.radius }));
+    const avoid = Array.isArray(o.avoid) ? avoidPoints().concat(o.avoid) : avoidPoints();
+    const site = safe(() => findSite(game.world, o.target, { taken: TAKEN_ALL, avoid, radius: o.radius }));
     if (!site) return null;
-    taken.add(site.building.id);
+    taken.add(site.building.id); TAKEN_ALL.add(site.building.id);
     const v = { ...o, door: site.door, x: site.x, z: site.z, yaw: site.door.yaw, building: site.building, front: null, blip: null, armed: true };
     v.zone = { kind: 'venue', id: o.id, shop: o.room, door: site.door, poiLabel: o.label || o.sub || '', x: v.x, z: v.z, yaw: v.yaw, r: WALK_R, armed: true, venue: v, poi: null, targets: {} };
     const u = ui();
@@ -182,6 +187,7 @@ export function createVenues(game, { interiors, kinds } = {}) {
     dispose() {
       for (const off of offs) safe(off); offs = [];
       for (const v of list) { if (v.front) { game.scene.remove(v.front); safe(() => v.front.userData.dispose()); } if (v.blip) safe(() => v.blip.remove()); }
+      for (const id of taken) TAKEN_ALL.delete(id);
       list.length = 0; taken.clear();
     },
   };

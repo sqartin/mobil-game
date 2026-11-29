@@ -20,6 +20,7 @@
 //   scare(shot?) , seat() → { x, y, z, yaw } | null (food: a free chair), dressCity(entries) (exterior shop fronts),
 //   shopfronts, update(dt), dispose(), stats }
 //   hooks = { openShop(zone, { view, kind }) → bool, closeShop(silent), isShopOpen() → bool, kinds (SHOP_KINDS) }
+//   (a kinds entry with quiet: true — robbery rooms — skips the "… korktu! … kapalı" notification when scared)
 // Events: 'interior:enter' { zone, kind }, 'interior:exit' { zone, kind, link (id when left through a link) },
 //         'interior:threat' { zone, shot }.
 import * as THREE from 'three';
@@ -313,7 +314,8 @@ export function createInteriors(game, hooks = {}) {
       closedUntil.set(zone.id, now() + CLOSED_TIME);
       if (shopfronts) shopfronts.setArrow(zone.poi, 'closed');
       const u = ui(), k = kindInfo(zone.shop);
-      if (u) safe(() => u.notify(`${k.staff} korktu! ${k.title} ${CLOSED_TIME} saniye kapalı.`, { seconds: 5 }));
+      // quiet kinds (bank, kuyumcu, corner shops: gameplay/robbery.js shows its own robbery HUD) skip the closing note
+      if (u && !k.quiet) safe(() => u.notify(`${k.staff} korktu! ${k.title} ${CLOSED_TIME} saniye kapalı.`, { seconds: 5 }));
     }
     if (shot && real(game.wanted) && typeof game.wanted.crime === 'function') {
       const p = P();

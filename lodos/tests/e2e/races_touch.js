@@ -13,6 +13,8 @@ const pl = game.player, races = game.races, eu = game.jobs.ui;
 pl.addMoney(5000);
 const plate = () => { const el = document.querySelector('#hud-layer .ev-act.on'); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, text: el.querySelector('b').textContent, sub: el.querySelector('i').textContent }; };
 const tapPlate = async (q) => { await touch([{ id: 4, x: q.x, y: q.y }], 'start'); await sleep(60); await step(0.05); await touch([], 'end'); };
+// the optional self-bet card (gameplay/streetRaces.js offerBet, shown when the wallet holds ≥ 500 ₺): "Bahissiz katıl"
+const noBet = async () => { await step(0.3); const li = document.querySelector('#hud-layer .ev-pick.on li[data-i="0"]'); if (li && /Bahissiz/.test(li.textContent)) { const b = li.getBoundingClientRect(); await touch([{ id: 6, x: b.x + b.width / 2, y: b.y + b.height / 2 }], 'start'); await sleep(60); await step(0.05); await touch([], 'end'); } };
 
 // ---- no duplicate race places: the old activities zones are gone, the open races + stadium have their badges
 r.oldZones = game.activities && Array.isArray(game.activities.zones) ? game.activities.zones.filter((z) => z.kind === 'race').length : -1;
@@ -47,7 +49,7 @@ for (const rc of races.list) {
   const q = plate();
   run.plate = q && q.text; run.sub = q && q.sub;
   assert(!!q && q.text === 'Yarışa katıl', rc.id + ': join plate at the flag ' + JSON.stringify(run));
-  if (q) { await tapPlate(q); await step(2.5); }
+  if (q) { await tapPlate(q); await noBet(); await step(2.5); }
   run.started = races.active && races.current === rc.id;
   run.vehicle = pl.vehicle ? pl.vehicle.type : null;
   assert(run.started && !!pl.vehicle, rc.id + ': race started from the touch plate ' + JSON.stringify(run));
@@ -68,7 +70,7 @@ for (const rc of races.list) {
   car.teleport(rc.start.x, game.world.heightAt(rc.start.x, rc.start.z) + 0.6, rc.start.z, c.start.yaw); await step(1.5);
   const q = plate();
   r.inCar = { plate: q && q.text };
-  if (q) { await tapPlate(q); await step(2.5); }
+  if (q) { await tapPlate(q); await noBet(); await step(2.5); }
   r.inCar.started = races.active; r.inCar.ownCar = pl.vehicle === car;
   assert(r.inCar.started && r.inCar.ownCar, 'street race joined in the own car ' + JSON.stringify(r.inCar));
   if (game.missions.active) { game.missions.abort(); await step(2); }
@@ -84,7 +86,7 @@ if (sq) { await tapPlate(sq); await step(0.5); }
 r.stadium.picking = eu.isPicking;
 await shot('stadium_picker');
 const li = document.querySelector('#hud-layer .ev-pick.on li[data-i="0"]');
-if (li) { const b = li.getBoundingClientRect(); await touch([{ id: 5, x: b.x + b.width / 2, y: b.y + b.height / 2 }], 'start'); await sleep(60); await step(0.05); await touch([], 'end'); await step(2.5); }
+if (li) { const b = li.getBoundingClientRect(); await touch([{ id: 5, x: b.x + b.width / 2, y: b.y + b.height / 2 }], 'start'); await sleep(60); await step(0.05); await touch([], 'end'); await noBet(); await step(2.5); }
 r.stadium.active = game.stadium.active; r.stadium.current = game.stadium.current;
 assert(sq && sq.text === 'Stadyuma gir' && r.stadium.picking && r.stadium.active, 'stadium joined by touch ' + JSON.stringify(r.stadium));
 await step(3); await shot('stadium_event');
