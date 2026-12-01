@@ -1,6 +1,7 @@
 package com.lodos.korfezi;
 
 import android.app.Activity;
+import android.content.pm.ApplicationInfo;
 import android.content.res.AssetManager;
 import android.graphics.Color;
 import android.media.AudioManager;
@@ -18,6 +19,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -37,6 +40,8 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private long lastBack;
+    private BillingBridge billing;          // Google Play Billing → window.LodosBilling (BillingBridge.java)
+    private OnBackInvokedCallback backCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,8 +58,18 @@ public class MainActivity extends Activity {
         }
         // hardware volume keys drive the media stream the game's Web Audio plays on (not the ringer)
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        // remote debugging (chrome://inspect) only in debuggable (internal --dev) builds, never in release
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         createWebView();
         hideSystemUi();
+        if (Build.VERSION.SDK_INT >= 33) {
+            // targetSdk 36: onBackPressed() is no longer called (predictive back) — the back gesture comes through here
+            backCallback = new OnBackInvokedCallback() {
+                @Override
+                public void onBackInvoked() { handleBack(); }
+            };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
     }
 
     private void createWebView() {
@@ -92,6 +107,9 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         if (Build.VERSION.SDK_INT >= 23) s.setOffscreenPreRaster(false);   // do not pre-raster an off-screen copy of the page
 
+        if (billing == null) billing = new BillingBridge(this, getString(R.string.play_license_key));
+        billing.setWebView(web);
+        web.addJavascriptInterface(billing, "LodosBilling");
         web.setWebViewClient(new GameClient());
         web.setWebChromeClient(new WebChromeClient());
         web.setFocusable(true);
@@ -139,6 +157,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+        if (billing != null) { billing.destroy(); billing = null; }
         if (web != null) {
             web.stopLoading();
             web.destroy();
@@ -149,7 +169,9 @@ public class MainActivity extends Activity {
 
     /** Back = pause / go back inside the game; a second press within a moment leaves the app. */
     @Override
-    public void onBackPressed() {
+    public void onBackPressed() { handleBack(); }
+
+    private void handleBack() {
         long now = System.currentTimeMillis();
         if (now - lastBack < EXIT_WINDOW_MS) {
             finish();

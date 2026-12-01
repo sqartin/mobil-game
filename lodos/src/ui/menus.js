@@ -9,6 +9,8 @@
 // Settings are tabbed (Grafik / Ses / Kontroller / Oynanış): Q / E, LB / RB or ← → on the tab strip switch tabs.
 // Pause menu shows "İstatistikler" (body stats, skills, fighting styles: gameplay/fitness.js renderPanel) when game.fitness
 // is a real system, and "Geliştirici" when game.devmenu is a real system (closes the pause menu, then devmenu.open()).
+// "Mağaza" (main + pause, when game.store is a real system): in-app purchases, content from game.store.renderPanel
+// (ui/storeUI.js); showStore({ focus? }) opens it directly (a locked DEV menu points there).
 import { formatMoney } from '../core/util.js';
 import { h, frag, num, str, sfx, setClass, ICONS } from './uiDom.js';
 import { SETTINGS_TABS, SCHEMES, CONTROLS, TIPS, LEGEND, CREDITS, LICENSES } from './menuData.js';
@@ -43,6 +45,7 @@ export function createMenus(game, layer, deps) {
   const titleCam = createTitleCam(game, host);
 
   const flowReady = () => !!game.flow && !game.flow.isStub;
+  const storeOk = () => !!game.store && game.store.isStub !== true && typeof game.store.renderPanel === 'function';
   const fsRoot = () => document.getElementById('game-root') || game.root;
   const fsSupported = () => { const r = fsRoot(); return !!(r && (r.requestFullscreen || r.webkitRequestFullscreen)); };
   const fsActive = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -63,7 +66,7 @@ export function createMenus(game, layer, deps) {
     if (asRoot) st.stack.length = 0;
     st.stack.push({ id, opts: opts || null });
     if (!wasOpen) onOpenFirst();
-    if (asRoot && (id === 'pause' || id === 'map') && game.mode === 'play' && !game.paused) { st.pausedByMenu = true; game.setPaused(true); }
+    if (asRoot && (id === 'pause' || id === 'map' || id === 'store') && game.mode === 'play' && !game.paused) { st.pausedByMenu = true; game.setPaused(true); }
     render();
     game.events.emit('ui:menu', { open: true, screen: id });
   }
@@ -386,6 +389,7 @@ export function createMenus(game, layer, deps) {
           if (hasSave) confirm({ title: 'Yeni oyun', text: 'Mevcut kayıt silinecek ve hikâye baştan başlayacak. Emin misin?', confirmLabel: 'Baştan Başla', danger: true, onConfirm: go });
           else go();
         }],
+        storeOk() && ['Mağaza', () => open('store')],
         ['Ayarlar', () => open('settings')],
         ['Nasıl Oynanır', () => open('howto')],
         ['Hakkında', () => open('about')],
@@ -417,8 +421,12 @@ export function createMenus(game, layer, deps) {
         ['Harita', () => open('map')],
         ['Görevler', () => open('missions')],
         fit && ['İstatistikler', () => open('stats')],
+        storeOk() && ['Mağaza', () => open('store')],
         ['Ayarlar', () => open('settings')],
-        dev && ['Geliştirici', () => { hide(); try { game.setPaused(false); game.devmenu.open(); } catch (err) { console.error('[ui] devmenu failed', err); } }, 'dev'],
+        dev && ['Geliştirici', () => {
+          if (storeOk() && game.store.devUnlocked === false) { open('store', { focus: 'gelistirici_menusu' }); return; }   // paid unlock
+          hide(); try { game.setPaused(false); game.devmenu.open(); } catch (err) { console.error('[ui] devmenu failed', err); }
+        }, 'dev'],
         ['Ana Menüye Dön', () => confirm({
           title: 'Ana menüye dön', text: 'Oyun kaydedilir, süren görev iptal olur.', confirmLabel: 'Ana Menü', danger: true, onConfirm: quitToMenu,
         }), 'quiet'],
@@ -601,6 +609,14 @@ export function createMenus(game, layer, deps) {
       return scr;
     },
 
+    // in-app purchases (ui/storeUI.js builds the content through game.store.renderPanel)
+    store(opts) {
+      return panel('Mağaza', { wide: true }, (body) => {
+        if (!storeOk()) { body.appendChild(h('div', 'lm-empty', 'Mağaza kullanılamıyor.')); return; }
+        try { const off = game.store.renderPanel(body, opts || {}); if (typeof off === 'function') st.cleanup = off; } catch (err) { console.error('[ui] store panel failed', err); }
+      });
+    },
+
     // body stats + skills + fighting styles (gameplay/fitness.js builds the content)
     stats() {
       return panel('İstatistikler', { wide: true }, (body) => {
@@ -738,7 +754,7 @@ export function createMenus(game, layer, deps) {
     // returning from a sub-screen: put the focus back on the entry that opened it
     let prefer = null;
     if (fromId) {
-      const label = { settings: 'Ayarlar', howto: 'Nasıl Oynanır', map: 'Harita', missions: 'Görevler', about: 'Hakkında' }[fromId];
+      const label = { settings: 'Ayarlar', howto: 'Nasıl Oynanır', map: 'Harita', missions: 'Görevler', about: 'Hakkında', store: 'Mağaza' }[fromId];
       if (label) for (const it of el.querySelectorAll('.lm-item')) if (it.lastChild && it.lastChild.textContent === label) prefer = it;
     }
     focusFirst(prefer);
@@ -779,6 +795,7 @@ export function createMenus(game, layer, deps) {
   function showMissions() { open('missions', null, st.stack.length === 0); }
   function showMap() { open('map', null, st.stack.length === 0); }
   function showAbout() { open('about', null, st.stack.length === 0); }
+  function showStore(opts) { open('store', opts || null, st.stack.length === 0); }
   function showFailed(opts) { open('failed', opts, true); sfx(game, 'mission_failed'); }
 
   function update(realDt) {
@@ -807,7 +824,7 @@ export function createMenus(game, layer, deps) {
   }
 
   return {
-    showMain, showPause, showSettings, showMap, showFailed, showHowTo, showMissions, showAbout, confirm, titleCam, hide, back, togglePause, update, setScheme, dispose,
+    showMain, showPause, showSettings, showMap, showFailed, showHowTo, showMissions, showAbout, showStore, confirm, titleCam, hide, back, togglePause, update, setScheme, dispose,
     get isOpen() { return st.stack.length > 0; },
     get current() { return st.stack.length ? st.stack[st.stack.length - 1].id : null; },
   };

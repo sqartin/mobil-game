@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Merge classes.dex into the aapt2 output and write a zip-aligned APK (uncompressed entries start on 4-byte boundaries).
-usage: align.py <linked.apk> <classes.dex> <out.apk>"""
+"""Merge the dex files into the aapt2 output and write a zip-aligned APK (uncompressed entries start on 4-byte boundaries).
+usage: align.py <linked.apk> <out.apk> <classes.dex> [classes2.dex ...]   (dex files keep their base names)"""
+import os
 import struct
 import sys
 import zipfile
 
-src, dex, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+src, dst, dexes = sys.argv[1], sys.argv[2], sys.argv[3:]
 ALIGN = 4
 STAMP = (2026, 1, 1, 0, 0, 0)
 
@@ -23,8 +24,9 @@ with zipfile.ZipFile(src) as zin, open(dst, 'wb') as fh:
 
     for info in zin.infolist():
         add(info.filename, zin.read(info.filename), info.compress_type)
-    with open(dex, 'rb') as f:
-        add('classes.dex', f.read(), zipfile.ZIP_DEFLATED)
+    for dex in dexes:
+        with open(dex, 'rb') as f:
+            add(os.path.basename(dex), f.read(), zipfile.ZIP_DEFLATED)
     zout.close()
 
 # verify alignment from the local headers

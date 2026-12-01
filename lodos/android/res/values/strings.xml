@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Lodos</string>
     <string name="exit_hint">Çıkmak için tekrar geri tuşuna bas</string>
+    <!-- Play Console → Gelir elde etme kurulumu → Lisanslama: base64 RSA ortak anahtarı. Boş bırakılır; derleme sırasında
+         LODOS_PLAY_LICENSE_KEY ortam değişkeninden eklenir (android/build-apk.mjs). Boşsa satın alma imzası denetlenmez. -->
+    <string name="play_license_key" translatable="false"></string>
 </resources>

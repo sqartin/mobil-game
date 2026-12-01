@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LODOS (İstanbul): tam ekran bir WebView içinde çalışan oyun. uses-sdk / sürüm bilgisi derleme sırasında eklenir. -->
+<!-- LODOS (İstanbul): tam ekran bir WebView içinde çalışan oyun. uses-sdk / sürüm bilgisi derleme sırasında eklenir.
+     Kütüphane bildirimleri (Google Play Billing: BILLING izni, ProxyBillingActivity, ...) android/lib/manifest.mjs ile
+     derleme sırasında birleştirilir; burada yalnızca uygulamanın kendi öğeleri durur. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lodos.korfezi">
 
-    <!-- İnternet izni yalnızca WebView'in yerel (uygulama içi) adresten yükleme yapabilmesi içindir; oyun ağa bağlanmaz. -->
+    <!-- İnternet: oyun dosyaları uygulamanın içindedir (ağa gitmez); izin, uygulama içi satın almaların Google Play ile
+         konuşabilmesi içindir (Billing kütüphanesi de aynı izni ekler). Konum, kamera, rehber vb. izin yoktur. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -13,6 +16,7 @@
 
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:isGame="true"
@@ -22,6 +26,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
+            android:enableOnBackInvokedCallback="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape">
             <intent-filter>
