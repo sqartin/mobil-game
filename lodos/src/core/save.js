@@ -5,11 +5,20 @@ export class Save {
     this.key = key;
     this.data = {};
     this.available = false;
+    let raw = null;
     try {
-      const raw = window.localStorage.getItem(key);
+      raw = window.localStorage.getItem(key);
       this.available = true;
-      if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') this.data = parsed; }
-    } catch (err) { this.available = false; }
+    } catch (err) { this.available = false; return; }      // no storage at all: in-memory only
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') this.data = parsed;
+    } catch (err) {
+      // a damaged save (truncated write, quota) must not switch saving off for good: keep a copy, start clean
+      try { window.localStorage.setItem(key + '.bad', raw); } catch (e) { /* no room for the copy */ }
+      this.data = {};
+    }
   }
   get(k, def) { const v = this.data[k]; return v === undefined ? def : v; }
   set(k, v) { this.data[k] = v; this.flush(); }

@@ -56,7 +56,7 @@ import { GROUPS } from '../core/config.js';
 import { WEAPONS } from '../gameplay/combatWeapons.js';
 
 const WALK = 1.6, RUN = 5.2;
-const SPAWN_MIN = 38, SPAWN_MAX = 84, VISIBLE_MIN = 58, DESPAWN = 104, FAR = 72;
+const SPAWN_MIN = 38, SPAWN_MAX = 72, VISIBLE_MIN = 58, DESPAWN = 104, FAR = 72;
 const PHYS_R = 26, PHYS_R_ARMED = 40, PHYS_R_COMBAT = 60;
 const MAX_CORPSES = 5, CORPSE_TIME = 26, CORPSE_HARD = 70, MAX_PARKED = 4;
 const S_WALK = 0, S_PAUSE = 1, S_TALK = 2, S_WAIT = 3, S_FLEE = 4, S_COWER = 5, S_DODGE = 6, S_LOOK = 7, S_FILM = 8,
@@ -929,6 +929,8 @@ export function createPeds(game) {
       case S_SIT:
         if (p.after === 0) {                                         // walking to the bench
           if (stepTo(p, p.gx, p.gz, WALK * 0.9, 0.55) || t > p.until) {
+            // stopped short (kerb, wall, timeout): never sit down on thin air — give the bench back and walk on
+            if (Math.hypot(p.gx - pos.x, p.gz - pos.z) > 0.8) { freeBench(p); resume(p); break; }
             p.after = 1; p.until = t + rng.range(12, 35);
             c.move(0, 0, 0);
             const r = nav.nearestRoad ? nav.nearestRoad(pos.x, pos.z, 25) : null;
@@ -1010,6 +1012,7 @@ export function createPeds(game) {
     if (p) {
       p.c.teleport(x, y, z, yaw);
       p.c.setVisible(true);
+      p.c.health = p.c.maxHealth;         // a recycled ped is a fresh one: no damage carried over from its last life
     } else {
       const c = game.characters.create({ preset, seed: rng.int(1, 0x3fffffff), position: [x, y, z], yaw, physics: false, kind: 'ped', team: 'civilian' });
       if (!c) return null;

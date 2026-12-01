@@ -30,6 +30,7 @@ const SLOWMO = 0.3;
 const FEE_RATE = 0.1, FEE_MAX = 500;
 const STUB_FLEET = [['sport', 0xd9482b], ['sedan', 0x2d5f8a], ['suv', 0x3b3f45], ['muscle', 0xe0a526], ['pickup', 0x9aa3ab]];
 
+const HIGH_Y = 300;            // above this the player stands in an interior room (world/interiors.js INTERIOR_Y = 600)
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const real = (s) => !!s && s.isStub !== true;
 const lira = (n) => `${Math.round(n).toLocaleString('tr-TR')} ₺`;
@@ -194,11 +195,34 @@ export function createFlow(game) {
     return canSave() && !game.paused && !(real(game.missions) && game.missions.active === true) && !(fin(game.wanted && game.wanted.level) > 0);
   }
 
+  /** Interiors are built INTERIOR_Y (600 m) above the street and are not rebuilt on load: a save made inside one
+   *  stores the street spot outside its door instead (or the ground below, for an unknown room). */
+  function streetPosition(data) {
+    const pos = data && data.position;
+    if (!Array.isArray(pos) || !(fin(pos[1]) > HIGH_Y)) return;
+    let spot = null;
+    for (const s of [game.property, game.activities]) {
+      const ints = s && s.interiors;
+      const e = ints ? safe(() => ints.exitSpot, 'interiors') : null;
+      if (e && Number.isFinite(e.x) && Number.isFinite(e.z)) { spot = e; break; }
+    }
+    if (!spot) {      // room already gone (old save): the nearest pavement, never the inside of the building below
+      const s = safe(() => game.world.findSpawn({ x: fin(pos[0]), y: 0, z: fin(pos[2]) }, { max: 12 }), 'world');
+      if (s && Number.isFinite(s.x) && Number.isFinite(s.z)) spot = { x: s.x, y: undefined, z: s.z, yaw: s.yaw };
+    }
+    const x = spot ? spot.x : fin(pos[0]), z = spot ? spot.z : fin(pos[2]);
+    const gy = safe(() => game.world.groundAt(x, z), 'world');
+    const y = spot && Number.isFinite(spot.y) ? spot.y : fin(gy);
+    data.position = [+x.toFixed(2), +(y + 0.05).toFixed(2), +z.toFixed(2)];
+    if (spot && Number.isFinite(spot.yaw)) data.yaw = spot.yaw;
+  }
+
   // ------------------------------------------------------------------ API
   function saveGame() {
     if (!canSave()) return false;
     const data = safe(() => game.player.serialize(), 'serialize');
     if (!data || typeof data !== 'object') return false;
+    streetPosition(data);
     const sky = game.sky;
     const out = { version: game.version, player: data, time: +fin(sky && sky.timeOfDay, START_TIME).toFixed(2), weather: typeof (sky && sky.weather) === 'string' ? sky.weather : 'clear' };
     safe(() => game.save.set(SAVE_SLOT, out), 'save');
@@ -214,7 +238,7 @@ export function createFlow(game) {
     state = 'menu';
     game.setPaused(false);
     game.setMode('menu');
-    safe(() => game.sky.setTime(MENU_TIME), 'time');
+    safe(() => { game.sky.setTime(MENU_TIME); game.sky.setWeather('cloudy', 0); }, 'time');
     safe(() => hud().setVisible(false), 'hud');
     safe(() => game.audio.music('menu'), 'music');
     safe(() => menus().showMain(), 'menus');
@@ -233,7 +257,7 @@ export function createFlow(game) {
     safe(() => hud().setVisible(false), 'hud');
     safe(() => game.audio.music('menu'), 'music');
     safe(() => game.ui.fade(1, 0), 'fade');
-    safe(() => { game.sky.setTime(MENU_TIME); game.sky.setWeather('clear', 0); }, 'sky');      // the backdrop is always golden hour
+    safe(() => { game.sky.setTime(MENU_TIME); game.sky.setWeather('cloudy', 0); }, 'sky');      // the backdrop: a grey winter dusk
     safe(() => menus().showMain(), 'menus');
     safe(() => game.ui.fade(0, 0.7), 'fade');
     game.events.emit('flow:menu', {});
@@ -242,12 +266,12 @@ export function createFlow(game) {
   function newGame() {
     const at = { x: 0, z: 0, yaw: 0 };
     return run([
-      { at: 0, fn: () => { safe(() => menus().hide(), 'menus'); safe(() => game.ui.fade(1, 0.5), 'fade'); safe(() => game.audio.music(null), 'music'); } },
+      { at: 0, fn: () => { safe(() => menus().hide(), 'menus'); safe(() => game.ui.fade(1, 0.5), 'fade'); safe(() => game.audio.music('menu'), 'music'); } },   // the title theme carries on into the opening
       { at: 0.55, fn: () => {
         safe(() => { game.save.remove(SAVE_SLOT); game.save.remove(STORY_SLOT); }, 'save');
         resetWorldState();
         safe(() => { if (real(game.missions) && typeof game.missions.reset === 'function') game.missions.reset(); }, 'missions');
-        Object.assign(at, place('ferry_pier', 'safehouse'));
+        Object.assign(at, place('safehouse', 'ferry_pier'));
         const p = game.player;
         safe(() => {
           if (typeof p.deserialize === 'function') {
@@ -258,7 +282,7 @@ export function createFlow(game) {
             p.addMoney(START_MONEY - fin(p.money));
           }
         }, 'player');
-        safe(() => { game.sky.setTime(START_TIME); game.sky.setWeather('clear', 0); }, 'sky');
+        safe(() => { game.sky.setTime(START_TIME); game.sky.setWeather('cloudy', 0); }, 'sky');
         enterPlay(at);
       } },
       { at: 0.7, fn: () => { safe(() => game.ui.fade(0, 0.9), 'fade'); pendingSave = true; game.events.emit('flow:newGame', {}); } },
@@ -278,14 +302,15 @@ export function createFlow(game) {
       { at: 0, fn: () => { safe(() => menus().hide(), 'menus'); safe(() => game.ui.fade(1, 0.5), 'fade'); safe(() => game.audio.music(null), 'music'); } },
       { at: 0.55, fn: () => {
         resetWorldState();
-        const p = game.player, d = saved.player;
+        const p = game.player, d = { ...saved.player };
+        if (Array.isArray(d.position)) { d.position = d.position.slice(); streetPosition(d); }   // older saves made inside a room
         const pos = Array.isArray(d.position) && Number.isFinite(d.position[0]) && Number.isFinite(d.position[2]) ? d.position : null;
         const at = pos ? { x: pos[0], z: pos[2], yaw: fin(d.yaw) } : place('safehouse', 'ferry_pier');
         safe(() => {
           if (!pos) p.spawn(at);
           if (typeof p.deserialize === 'function') p.deserialize(d);
         }, 'player');
-        safe(() => { game.sky.setTime(fin(saved.time, START_TIME)); game.sky.setWeather(typeof saved.weather === 'string' ? saved.weather : 'clear', 0); }, 'sky');
+        safe(() => { game.sky.setTime(fin(saved.time, START_TIME)); game.sky.setWeather(typeof saved.weather === 'string' ? saved.weather : 'cloudy', 0); }, 'sky');
         enterPlay(at);
       } },
       { at: 0.7, fn: () => { safe(() => game.ui.fade(0, 0.9), 'fade'); game.events.emit('flow:continued', {}); } },

@@ -32,7 +32,7 @@ const CH = BONE_COUNT * 3 + 3;
 const NEAR = { potato: 16, low: 28, medium: 40, high: 60, ultra: 80 };
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4();
 
-// player outfits (activitiesShops OUTFITS) → avatar body, by top type + top colour; Deniz keeps his own head
+// player outfits (activitiesShops OUTFITS) → avatar body, by top type + top colour; Yasin keeps his own head
 const PLAYER_HEAD = 'm07';
 const PLAYER_BODY = [
   ['jacket', 0x3f6a94, 'm07'], ['tee', 0xf3f1ea, 'm16'], ['jacket', 0x18181b, 'm04'], ['track', 0x138a86, 'm17'], ['suit', 0x1d2a44, 'bm02'],
@@ -40,6 +40,8 @@ const PLAYER_BODY = [
   ['long', 0xe0674f, 'm06'], ['track', 0xb3202a, 'm10'],
 ];
 const TOP_ALIAS = { bomber: 'jacket', trench: 'suit', tank: 'tee', dress: 'long', vest: 'jacket', overalls: 'uniform' };
+// "Son Bir Şans" cast: a fixed avatar each (same face every mission)
+const STORY_AVATAR = { anne: 'f02', mert: 'm17', serhat: 'm04', kardes: 'm10k', mahalle: 'm10k', volkan: 'bm02', cemal: 'cm05', doktor: 'mf01' };
 const ROLE = { cop: 'cop', swat: 'swat', soldier: 'soldier', worker: 'worker', tourist: 'tourist', gang_a: 'gang_a', gang_b: 'gang_b', riza: 'riza', selin: 'selin', baron: 'baron', komiser: 'komiser' };
 
 function colorDist(a, b) {
@@ -97,7 +99,7 @@ export function createSkinLibrary(game) {
       const ids = Object.keys(av);
       const pool = (role, sx = sex) => ids.filter((id) => av[id].roles.includes(role) && (!sx || av[id].sex === sx));
       const pickSeeded = (list) => (list.length ? list[hash(seed) % list.length] : null);
-      // the player: Deniz's head on the outfit's body
+      // the player: Yasin's head on the outfit's body
       if (preset === 'player' || kind === 'player') {
         let best = null, bd = Infinity;
         for (const [top, col, id] of PLAYER_BODY) {
@@ -107,6 +109,7 @@ export function createSkinLibrary(game) {
         }
         return best ? { body: best, head: av[PLAYER_HEAD] ? PLAYER_HEAD : best } : null;
       }
+      if (STORY_AVATAR[preset] && av[STORY_AVATAR[preset]] && !outfitOn) return { body: STORY_AVATAR[preset], head: STORY_AVATAR[preset] };
       const outfit = !!outfitOn;   // re-dressed (setOutfit): match the clothes
       const role = ROLE[preset];
       if (role && !outfit) {

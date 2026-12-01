@@ -137,11 +137,11 @@ vec3 starField(vec3 d) {
   float dist = length(sp - c);
   // magnitude: most stars are faint specks, a few are bright
   float m = rnd.x * rnd.x; m *= m;
-  float mag = 0.07 + m * 0.5 + m * m * m * 3.0;
+  float mag = 0.04 + m * 0.3 + m * m * m * 1.6;      // a city sky: light pollution leaves faint specks and a handful of bright ones
   float r = uStars.y * (0.62 + 0.38 * m);
   float core = smoothstep(r, r * 0.2, dist);
   vec3 tint = mix(vec3(1.0, 0.84, 0.70), vec3(0.72, 0.84, 1.0), rnd.y);
-  return tint * (core * mag * step(0.35, rnd.z));
+  return tint * (core * mag * step(0.6, rnd.z));
 }
 #endif
 

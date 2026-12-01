@@ -379,7 +379,10 @@ export function createProperty(game) {
         const v = g.vehicle;
         if (v) {
           const gone = v.alive === false || !game.vehicles.list || !game.vehicles.list.includes(v);
-          const moved = !gone && Math.hypot(v.position.x - g.x, v.position.z - g.z) > SLOT_R + 1.5;
+          // only the player driving it off frees the slot; a bump from traffic or a blast nudging it a few metres must
+          // not delete the saved car for good
+          const byPlayer = !!(pl && pl.vehicle === v);
+          const moved = !gone && Math.hypot(v.position.x - g.x, v.position.z - g.z) > SLOT_R + (byPlayer ? 1.5 : 12);
           if (gone || moved) {
             // driven away or wrecked: the slot is free (the car stays where it is, it is not ours any more)
             g.vehicle = null; v._propertySlot = null;

@@ -7,6 +7,9 @@ const r = {};
 const p = game.flow.newGame(); if (game.flow.finish) game.flow.finish(); await p;
 await sleep(5000);
 for (let i = 0; i < 12; i++) { if (game.missions && game.missions.skip) game.missions.skip(); await sleep(300); }
+// (the 2.18.1 story opens with chapter / title cards: drop the opening mission and wait for free roam)
+if (game.missions && game.missions.active) game.missions.abort();
+for (let i = 0; i < 40 && game.mode !== 'play'; i++) await sleep(250);
 game.peds?.setEnabled?.(false); game.police?.setEnabled?.(false); game.traffic?.setEnabled?.(false);
 if (game.wanted) game.wanted.suppressed = true;
 const pl = game.player, V = game.vehicles;
@@ -43,6 +46,9 @@ for (const t of ['kartal', 'kumru']) {
 
 // --- motorbike into a lamp post (launched at 9 m/s)
 {
+  // a fixed street lamp (Üsküdar side road, a straight road approach): the new game no longer starts there, and the
+  // lamp nearest to the story's start sits behind a kerb
+  pl.teleport(161.6, game.world.heightAt(161.6, -176) + 0.1, -176, 0); await sleep(1500);
   const lamp = game.world.props.find('lamp', pl.position.x, pl.position.z, 200) || game.world.props.find('tlPole', pl.position.x, pl.position.z, 200);
   r.lamp = lamp && { x: r2(lamp.x), z: r2(lamp.z) };
   if (lamp) {

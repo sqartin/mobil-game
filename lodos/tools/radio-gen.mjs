@@ -9,6 +9,7 @@
 //   dingle-radio/   github.com/dinglegames/dingle-radio   (full-length tracks, Opus 96 kbps)
 //   TheBattery/     github.com/Geigle/TheBattery          (120 s excerpts, lossless formats)
 //   kevin-macleod/  github.com/danskulmusic/kevin-macleod (full-length mp3)
+//   incompetech/    incompetech.com/music/royalty-free/mp3-royaltyfree/<Title>.mp3 (full-length mp3, direct)
 // Changes made (CC BY "indicate if changes were made"): down-mixed to mono, resampled, loudness-levelled
 // (two-pass EBU R128, linear), faded in / out at the ends, cut into CHUNK-second mp3 pieces.
 //
@@ -53,6 +54,44 @@ export const TRACKS = {
   le_grand_chase: { title: 'Le Grand Chase', file: 'dingle-radio/le-grand-chase.ogg', from: 'dinglegames/dingle-radio', fadeOut: 1.5, maxDur: 92.4 },
   hillbilly_swing: { title: 'Hillbilly Swing', file: 'dingle-radio/hillbilly-swing.ogg', from: 'dinglegames/dingle-radio', fadeOut: 1.5 },
   sergios_magic_dustbin: { title: "Sergio's Magic Dustbin", file: 'dingle-radio/sergios-magic-dustbin.ogg', from: 'dinglegames/dingle-radio', fadeOut: 1.5 },
+  // Direct from incompetech.com (no `from` → source "incompetech.com").
+  newer_wave: { title: 'Newer Wave', file: 'incompetech/Newer Wave.mp3', fadeOut: 2 },
+  voltaic: { title: 'Voltaic', file: 'incompetech/Voltaic.mp3', fadeOut: 2 },
+  neon_laser_horizon: { title: 'Neon Laser Horizon', file: 'incompetech/Neon Laser Horizon.mp3', fadeOut: 2 },
+  miami_nights: { title: 'Miami Nights', file: 'incompetech/Miami Nights - Extended Theme.mp3', fadeOut: 2 },
+  chill_wave: { title: 'Chill Wave', file: 'incompetech/Chill Wave.mp3', fadeOut: 2 },
+  bossa_antigua: { title: 'Bossa Antigua', file: 'incompetech/Bossa Antigua.mp3', fadeOut: 2 },
+  backbay_lounge: { title: 'Backbay Lounge', file: 'incompetech/Backbay Lounge.mp3', fadeOut: 2 },
+  mystery_bazaar: { title: 'Mystery Bazaar', file: 'incompetech/Mystery Bazaar.mp3', fadeOut: 2 },
+  ibn_al_noor: { title: 'Ibn Al-Noor', file: 'incompetech/Ibn Al-Noor.mp3', fadeOut: 2 },
+  finding_the_balance: { title: 'Finding the Balance', file: 'incompetech/Finding the Balance.mp3', fadeOut: 2 },
+  return_of_the_mummy: { title: 'Return of the Mummy', file: 'incompetech/Return of the Mummy.mp3', fadeOut: 2 },
+  brain_dance: { title: 'Brain Dance', file: 'incompetech/Brain Dance.mp3', fadeOut: 2 },
+  district_four: { title: 'District Four', file: 'incompetech/District Four.mp3', fadeOut: 2 },
+  shiny_tech: { title: 'Shiny Tech', file: 'incompetech/Shiny Tech.mp3', fadeOut: 2 },
+  twisted: { title: 'Twisted', file: 'incompetech/Twisted.mp3', fadeOut: 2 },
+  exhilarate: { title: 'Exhilarate', file: 'incompetech/Exhilarate.mp3', fadeOut: 2 },
+  motherlode: { title: 'Motherlode', file: 'incompetech/Motherlode.mp3', fadeOut: 2 },
+  lewis_and_dekalb: { title: 'Lewis and Dekalb', file: 'incompetech/Lewis and Dekalb.mp3', fadeOut: 2 },
+  basic_implosion: { title: 'Basic Implosion', file: 'incompetech/Basic Implosion.mp3', fadeOut: 2 },
+  laser_groove: { title: 'Laser Groove', file: 'incompetech/Laser Groove.mp3', fadeOut: 2 },
+  zazie: { title: 'Zazie', file: 'incompetech/Zazie.mp3', fadeOut: 2 },
+  apero_hour: { title: 'Apero Hour', file: 'incompetech/Apero Hour.mp3', fadeOut: 2 },
+  night_in_venice: { title: 'Night in Venice', file: 'incompetech/Night in Venice.mp3', fadeOut: 2 },
+  // Adaptive score (not on the radio): src/audio/scoreDeck.js SCORE_TRACKS maps cue → these ids.
+  andreas_theme: { title: 'Andreas Theme', file: 'incompetech/Andreas Theme.mp3', fadeOut: 2 },
+  spy_glass: { title: 'Spy Glass', file: 'incompetech/Spy Glass.mp3', fadeOut: 2 },
+  eastern_thought: { title: 'Eastern Thought', file: 'incompetech/Eastern Thought.mp3', fadeOut: 2 },
+  on_my_way: { title: 'On My Way', file: 'incompetech/On My Way.mp3', fadeOut: 2 },
+  late_night_radio: { title: 'Late Night Radio', file: 'incompetech/Late Night Radio.mp3', fadeOut: 2 },
+  enter_the_maze: { title: 'Enter the Maze', file: 'incompetech/Enter the Maze.mp3', fadeOut: 2 },
+  crypto: { title: 'Crypto', file: 'incompetech/Crypto.mp3', fadeOut: 2 },
+  industrial_cinematic: { title: 'Industrial Cinematic', file: 'incompetech/Industrial Cinematic.mp3', fadeOut: 2 },
+  cut_and_run: { title: 'Cut and Run', file: 'incompetech/Cut and Run.mp3', fadeOut: 2 },
+  exit_the_premises: { title: 'Exit the Premises', file: 'incompetech/Exit the Premises.mp3', fadeOut: 2 },
+  movement_proposition: { title: 'Movement Proposition', file: 'incompetech/Movement Proposition.mp3', fadeOut: 2 },
+  hiding_your_reality: { title: 'Hiding Your Reality', file: 'incompetech/Hiding Your Reality.mp3', fadeOut: 2 },
+  five_armies: { title: 'Five Armies', file: 'incompetech/Five Armies.mp3', fadeOut: 2 },
 };
 
 function ff(args, capture = false) {
@@ -85,7 +124,7 @@ async function main() {
     const m = JSON.parse(log.slice(log.lastIndexOf('{'), log.lastIndexOf('}') + 1));
     // pass 2: linear normalisation, resample, render one mono wav
     const ln = `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
-    ff(['-t', srcDur.toFixed(3), '-i', src, '-af', `${pre},${ln},aresample=${RATE}:resampler=soxr`, '-ac', '1', '-ar', String(RATE), '-c:a', 'pcm_s16le', tmp]);
+    ff(['-t', srcDur.toFixed(3), '-i', src, '-vn', '-af', `${pre},${ln},aresample=${RATE}:resampler=soxr`, '-ac', '1', '-ar', String(RATE), '-c:a', 'pcm_s16le', tmp]);
     const dur = probeDuration(tmp);
     const n = Math.ceil(dur / CHUNK - 0.25);          // a last piece shorter than 5 s joins the previous one
     const dir = path.join(OUT, id);
@@ -98,7 +137,7 @@ async function main() {
       ff(['-ss', a.toFixed(4), '-t', (b - a).toFixed(4), '-i', tmp, '-c:a', 'libmp3lame', '-b:a', `${KBPS}k`, '-ar', String(RATE), '-ac', '1', '-map_metadata', '-1', '-write_xing', '1', file]);
       bytes += (await readFile(file)).length;
     }
-    index.tracks[id] = { title: t.title, artist: KM, licence: LIC, source: `incompetech.com via github.com/${t.from}`, duration: +dur.toFixed(3), chunks: n };
+    index.tracks[id] = { title: t.title, artist: KM, licence: LIC, source: t.from ? `incompetech.com via github.com/${t.from}` : 'incompetech.com', duration: +dur.toFixed(3), chunks: n };
     console.log(`[radio-gen] ${id}: ${dur.toFixed(1)} s, ${n} chunks (in ${m.input_i} LUFS)`);
   }
   await rm(tmp, { force: true });

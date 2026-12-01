@@ -24,6 +24,7 @@ export const PROPERTIES = Object.freeze([
 export const HOME_KINDS = Object.freeze({
   home_gecekondu: { title: 'Gecekondu', brand: 'Evin', staff: '', talk: '' },
   home_flat: { title: 'Daire', brand: 'Evin', staff: '', talk: '' },
+  home_yasin: { title: 'Yasin\'in Evi', brand: 'Ev', staff: '', talk: '' },
   home_penthouse: { title: 'Çatı Katı', brand: 'Evin', staff: '', talk: '' },
   home_yali: { title: 'Yalı', brand: 'Evin', staff: '', talk: '' },
 });

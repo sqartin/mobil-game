@@ -62,6 +62,8 @@ import { LOOPS, LOOP_NAMES, prerenderLoops, loopBuffer } from './loops.js';
 import { EngineManager } from './engineSound.js';
 import { CUES, createKit } from './music.js';
 import { MusicStream } from './musicStream.js';
+import { ScoreDeck, SCORE_TRACKS } from './scoreDeck.js';
+import { createBabble } from './babble.js';
 import { createRadio } from './radio.js';
 import { createAmbience, prerenderBeds } from './ambient.js';
 import { createVoice } from './voice.js';
@@ -243,6 +245,7 @@ export function createAudio(game) {
 
   // ---- voice-over (bundled mp3 lines) + world barks
   const voiceSys = createVoice(game, { ctx: () => ctx, rig: () => rig, running: () => running && !disposed, listener });
+  const babble = createBabble({ ctx: () => ctx, dest: () => (rig ? rig.buses.sfx : null), running: () => running && !disposed });
   let barks = null;
 
   // ============================================================================ context / unlock
@@ -486,21 +489,42 @@ export function createAudio(game) {
     graveyard.push({ item: kit, at: t + seconds * 1.6 + 0.1, kit: true });
   }
   function startKit(id, isRadio, fadeIn) {
+    if (!isRadio && SCORE_TRACKS[id] && typeof fetch === 'function') {
+      // recorded score songs (scoreDeck.js); the procedural kit is only the fallback when they cannot be loaded
+      const deck = new ScoreDeck(ctx, rig.buses.music, id, { fallback: (dest, fi) => startProceduralKit(id, false, fi, dest) });
+      deck.start(ctx.currentTime, fadeIn);
+      return deck;
+    }
+    return startProceduralKit(id, isRadio, fadeIn, rig.buses.music);
+  }
+  function startProceduralKit(id, isRadio, fadeIn, dest) {
     const form = isRadio ? 1 + ((rand() * 3) | 0) : 0;         // tuning in mid-programme vs. a cue's composed opening
     const seed = (rand() * 0x7fffffff) | 0;
     if (OfflineContextClass) {
       // streamed: rendered ahead offline in whole-bar segments, played back as 1-2 BufferSources
       // low tier: the radio's car-speaker voicing tops out at 7.6 kHz → 24 kHz renders; score cues 32 kHz
       const sr = tier === 'low' ? (isRadio ? 24000 : 32000) : Math.min(48000, ctx.sampleRate);
-      const st = new MusicStream(ctx, rig.buses.music, id, { seed, startSection: form, radio: isRadio, sampleRate: sr });
+      const st = new MusicStream(ctx, dest, id, { seed, startSection: form, radio: isRadio, sampleRate: sr });
       st.start(ctx.currentTime, fadeIn);
       return st;
     }
-    const kit = createKit(rig, id, rig.buses.music, { seed, startSection: form, radio: isRadio });
+    const kit = createKit(rig, id, dest, { seed, startSection: form, radio: isRadio });
     const t = ctx.currentTime;
     kit.start(t + 0.03, fadeIn);
     kit.schedule(t + LOOKAHEAD, t);
     return kit;
+  }
+  /** A cue that flips back within its fade-out (chase ↔ tension while slipping in and out of a cop's sight) takes its
+   *  fading deck back instead of fetching, decoding and restarting a song from the top. */
+  function reviveKit(id) {
+    for (let i = graveyard.length - 1; i >= 0; i--) {
+      const g = graveyard[i];
+      if (!g.kit || !g.item || g.item.id !== id || g.item.disposed) continue;
+      graveyard.splice(i, 1);
+      g.item.fade(ctx.currentTime, 1, 0.8);
+      return g.item;
+    }
+    return null;
   }
   /** Reconcile the two decks with what should be audible now. */
   function syncMusic() {
@@ -509,7 +533,7 @@ export function createAudio(game) {
     const wantScore = radioSys.audible ? null : cue;
     if ((scoreKit ? scoreKit.id : null) !== wantScore) {
       if (scoreKit) retireKit(scoreKit, 1.5);
-      scoreKit = wantScore ? startKit(wantScore, false, 1.2) : null;
+      scoreKit = wantScore ? (reviveKit(wantScore) || startKit(wantScore, false, 1.2)) : null;
     }
   }
   function pumpMusic() {
@@ -577,6 +601,8 @@ export function createAudio(game) {
     createEngine(def) { return engines.create(def); },
     duck(amount, seconds) { if (rig) rig.duck(num(amount, 0), num(seconds, 1)); },
     voice(ref, opts) { return voiceSys.voice(ref, opts); },
+    /** gibberish speech for a dialogue line (babble.js) → handle | null */
+    babble(who, text, maxSeconds) { try { return babble(who, text, maxSeconds); } catch (e) { return null; } },
     voices: voiceSys.voices,
     get barks() { return barks; },
     names: SFX_NAMES, loopNames: LOOP_NAMES,
@@ -599,6 +625,7 @@ export function createAudio(game) {
         tier, latencyHint, sampleRate: ctx ? ctx.sampleRate : 0, baseLatency: ctx && ctx.baseLatency !== undefined ? ctx.baseLatency : null,
         ambienceSources: ambience ? ambience.sources : 0, musicSources, engineBuffered: engines.playerBuffered,
         streamed: !!(scoreKit && scoreKit.sources !== undefined) || rs.parts > 0, radio: rs,
+        score: scoreKit && scoreKit.info ? scoreKit.info() : null,
       };
     },
 

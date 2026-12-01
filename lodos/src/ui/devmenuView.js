@@ -112,7 +112,7 @@ export function createDevMenuView(game, dev, { VEHICLE_DEFS, VEHICLE_IDS }) {
       <div class="dv-grid">${bikes}</div>
       <div class="dv-lbl">Bisiklet</div>
       <div class="dv-grid">${cycles}</div>
-      <div class="dv-lbl">Deniz araçları (en yakın suya / iskeleye, binmiş olarak)</div>
+      <div class="dv-lbl">Yasin araçları (en yakın suya / iskeleye, binmiş olarak)</div>
       <div class="dv-grid">${boats}</div>
       <div class="dv-lbl">Uçak</div>
       <div class="dv-row">${btn('plane', 'Uçak (yerde)<small>Martı</small>', 'data-v="marti:ground"', 'sun')}${btn('plane', 'Uçak (havada)<small>Martı</small>', 'data-v="marti:air"', 'sun')}</div>

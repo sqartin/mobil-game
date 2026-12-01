@@ -58,6 +58,7 @@ import { BoatSim } from './boatPhysics.js';
 import { loadVehicleAssets } from './vehicleModelExtra.js';
 import { resetVehicleType } from './vehicleModels.js';
 import { setPaintShading, setPaintSheen } from './vehicleModelMaterials.js';
+import { GROUPS } from '../core/config.js';
 import { createMarina } from './vehicleMarina.js';
 import { createBoatWake } from '../fx/boatWake.js';
 import { createVehicleGlow } from '../fx/vehicleGlow.js';
@@ -108,6 +109,7 @@ const _qLean = new THREE.Quaternion(), _zAxis = new THREE.Vector3(0, 0, 1);
 const _cv = new CANNON.Vec3(), _cw = new CANNON.Vec3();
 
 const _v = new THREE.Vector3();
+const _bdA = new THREE.Vector3(), _bdB = new THREE.Vector3(), _bdRay = { mask: GROUPS.STATIC };   // boat exit spot checks
 const _p = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -608,7 +610,8 @@ class Vehicle {
     ev.point.copy(info.point); ev.normal.copy(info.normal);
 
     // a rail car that gets rammed becomes a real physics object for this very impact
-    if (this.mode === 'kinematic' && this.railKnockout && speed > 3 && other && other.type === DYNAMIC && other.mass > 250) this.setMode('physics');
+    // (any real bump by another dynamic vehicle: a kinematic car has infinite mass and would keep driving into it)
+    if (this.mode === 'kinematic' && this.railKnockout && speed > (otherEntity && otherEntity.kind === 'vehicle' ? 1 : 3) && other && other.type === DYNAMIC && other.mass > 250) this.setMode('physics');
     game.events.emit('vehicle:collision', ev);
 
     const now = game.time.elapsed;
@@ -918,7 +921,18 @@ class Vehicle {
           if (!dry && typeof w.heightAt === 'function') dry = num(w.heightAt(x, z), -9) > -0.2;    // decks (piers) sit at y = 0
           // (y one metre above the deck: the exit check ray from the seat must clear the quay edge; the character
           // drops onto the floor below the point)
-          if (dry) return out.set(x, num(w.heightAt ? w.heightAt(x, z) : 0) + 1, z);
+          if (dry) {
+            const gy = num(w.heightAt ? w.heightAt(x, z) : 0);
+            // nothing solid between the hull and the spot at chest height (above railings): never step into a yalı,
+            // kiosk or quay building
+            const phys = this._sys.game.physics;
+            if (phys && typeof phys.raycast === 'function') {
+              _bdA.set(p.x + c * lx * hw + s * lz * hl, gy + 1.6, p.z - s * lx * hw + c * lz * hl);
+              _bdB.set(x, gy + 1.6, z);
+              if (phys.raycast(_bdA, _bdB, _bdRay)) continue;
+            }
+            return out.set(x, gy + 1, z);
+          }
         }
       }
     }
@@ -1093,6 +1107,9 @@ export function createVehicles(game) {
     despawn(vehicle) {
       const i = list.indexOf(vehicle);
       if (i < 0) return;
+      // the player sitting in it gets out first (else the player system keeps driving a car that no longer exists)
+      const pl = game.player;
+      if (pl && pl.vehicle === vehicle && typeof pl.exitVehicle === 'function') { try { pl.exitVehicle({ instant: true, silent: true }); } catch (err) { /* gone */ } }
       list.splice(i, 1);
       vehicle._dispose();
       game.events.emit('vehicle:despawned', { vehicle });

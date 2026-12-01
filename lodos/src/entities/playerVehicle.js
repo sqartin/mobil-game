@@ -168,6 +168,7 @@ export function createVehicleControl(game, player, state) {
   }
 
   // ------------------------------------------------------------------ entering
+  let enterGuard = 0;
   function mount(v) {
     const ch = state.character;
     if (lastVehicle && lastVehicle !== v) trySet(lastVehicle, 'isPlayerVehicle', false);
@@ -186,6 +187,7 @@ export function createVehicleControl(game, player, state) {
     if (v.mode && v.mode !== 'physics' && typeof v.setMode === 'function') v.setMode('physics');
     trySet(v, 'engineOn', true);
     reverse = false; holdT = 0; hornOn = false;
+    enterGuard = 0.35;                    // the press that seated us must not also read as 'exit' (instant boarding)
     seq.phase = 'none'; seq.vehicle = null; seq.jack = null;
     candidate = null;
     setPrompt(null); setHint(v.isAircraft ? null : TXT_EXIT);
@@ -266,14 +268,32 @@ export function createVehicleControl(game, player, state) {
         if (d < seq.bestD - 0.05) { seq.bestD = d; seq.stall = 0; } else seq.stall += dt;
         stuck = seq.stall > AIR_STALL || seq.t > AIR_WALK;
       }
-      if (d < 0.5 || seq.t > WALK_TIMEOUT || stuck) {
+      if (d < 0.5 || seq.t > (v.isAircraft ? WALK_TIMEOUT : WALK_TIMEOUT + 1.5) || stuck) {
+        if (!v.isAircraft && d >= 1.6) { abort(); return; }   // car still blocked (wall, other car): give up instead of snapping through it
         if (d >= 0.5) ch.teleport(_door.x, num(_door.y, p.y), _door.z, yawIn);
         ch.move(0, 0, 0); ch.face(yawIn);
         seq.phase = 'door'; seq.t = 0;
         game.audio.play('door_open', doorSound);
       } else {
+        // door on the far side of the car (carjacking from the passenger side): go round the bumper, not through the body
+        const vy = num(v.yaw), fx = Math.sin(vy), fz = Math.cos(vy);
+        const rx = p.x - v.position.x, rz = p.z - v.position.z;
+        const lat = rx * fz - rz * fx, doorLat = (_door.x - v.position.x) * fz - (_door.z - v.position.z) * fx;
+        let tx = _door.x, tz = _door.z;
+        const bw = num(v.def && v.def.width, 1.9) * 0.5;
+        if (!v.isAircraft && !(lat * doorLat > 0 && Math.abs(lat) > bw + 0.3)) {
+          // not yet clear on the door's side: go round the nearer bumper — out to the corner on our side while still
+          // alongside the body, then to the corner on the door side — never straight through the car
+          const lon = rx * fx + rz * fz, sgn = lon < 0 ? -1 : 1;
+          const hl = num(v.def && v.def.length, 4.5) * 0.5 + 0.7, hw = bw + 0.7;
+          const own = Math.sign(lat) || Math.sign(doorLat);
+          const cl = (Math.abs(lon) < hl - 0.3 && lat * doorLat < 0 ? own : Math.sign(doorLat)) * hw;
+          tx = v.position.x + fx * hl * sgn + fz * cl; tz = v.position.z + fz * hl * sgn - fx * cl;
+          if (Math.hypot(tx - p.x, tz - p.z) < 0.5) { tx = _door.x; tz = _door.z; }    // at the corner: on to the door
+        }
+        const wx = tx - p.x, wz = tz - p.z, wd = Math.hypot(wx, wz) || 1;
         ch.face(null);
-        ch.move(dx / d, dz / d, d < 1.3 ? Math.max(WALK * 1.5, 2.4) : RUN);
+        ch.move(wx / wd, wz / wd, d < 1.3 ? Math.max(WALK * 1.5, 2.4) : RUN);
       }
     } else if (seq.phase === 'door') {
       ch.move(0, 0, 0); ch.face(yawIn);
@@ -364,7 +384,7 @@ export function createVehicleControl(game, player, state) {
     }
     if (inp.pressed('camera')) game.cameraRig.cycleView();
     game.cameraRig.lookBack = !!inp.down('lookBack');
-    if (inp.pressed('interact')) api.exit();
+    if (inp.pressed('interact') && enterGuard <= 0) api.exit();
   }
 
   // ------------------------------------------------------------------ public
@@ -392,6 +412,7 @@ export function createVehicleControl(game, player, state) {
     },
 
     updateDrive(dt, control) {
+      enterGuard -= dt;
       const v = state.vehicle, c = v && v.controls;
       if (!c) return;
       if (v.isAircraft) { updateAir(v, dt, control); return; }
@@ -431,7 +452,7 @@ export function createVehicleControl(game, player, state) {
       }
       if (inp.pressed('camera')) game.cameraRig.cycleView();
       game.cameraRig.lookBack = !!inp.down('lookBack');
-      if (inp.pressed('interact')) api.exit();
+      if (inp.pressed('interact') && enterGuard <= 0) api.exit();
     },
 
     enter(v, opts) {

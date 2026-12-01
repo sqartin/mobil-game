@@ -215,7 +215,7 @@ import {
   createCoastQueries, coastX, euroX, marmaraZ, anMarmaraZ, ADALAR, BUYUKADA, CAPES, blackZ, pendX, offshore, quayFactor, onIsland, halicSdf, HALIC, SEA_LEVEL, SEA_BED, BEACH_WIDTH, BEACH_Z0, BEACH_Z1, ISLAND,
 } from './layoutCoast.js';
 import { buildRoadGraph, ROAD_KINDS, ROUNDABOUT } from './layoutRoads.js';
-import { DISTRICTS, DISTRICT_LIST, BOUNDS, PROMENADES, districtAt, authorDecks, authorAreas, authorLandmarks, generateBuildings, resolvePois, shoreClear } from './layoutCity.js';
+import { DISTRICTS, DISTRICT_LIST, BOUNDS, PROMENADES, districtAt, authorDecks, authorAreas, authorLandmarks, generateBuildings, resolvePois, shoreClear, infillHome } from './layoutCity.js';
 import { createOccupancy, markCity, fillVacant } from './layoutFill.js';
 import { buildAirports, buildMilitaryBases, createAreaIndex } from './layoutAirbase.js';
 import { BRIDGES } from './layoutSites.js';
@@ -552,10 +552,13 @@ export function generateLayout(seed = WORLD_SEED) {
   // ---- city content
   const areas = authorAreas();
   const landmarks = authorLandmarks(decks);
-  const buildings = generateBuildings({ rng: rng.fork(2), nodes, edges, edgeGrid, areas, landmarks, decks, warnings });
+  const bctx = { rng: rng.fork(2), nodes, edges, edgeGrid, areas, landmarks, decks, warnings };
+  const buildings = generateBuildings(bctx);
   const pois = resolvePois({ edges, buildings, decks, queries: coastQ, warnings });
   const airports = buildAirports({ buildings, edges, landmarks });
   const militaryBases = buildMilitaryBases({ buildings, edges, landmarks });
+  // Yasin's street (game start): fill the thinned frontages around the safehouse (appended: earlier ids unchanged)
+  infillHome({ ctx: bctx, edges, areas, pois, buildings, rng: rng.fork(11) });
   // vacant land → content (after the POIs / airport / base claimed their buildings: fill buildings are appended)
   const occ = createOccupancy(BOUNDS);
   markCity(occ, { edges, nodes, areas, landmarks, decks, buildings, shoreClear });

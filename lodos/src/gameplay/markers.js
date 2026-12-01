@@ -41,6 +41,7 @@ uniform float uSeed;
 varying vec2 vUv;
 varying float vPart;
 varying float vEdge;
+varying float vNear;                 // 0 right at the marker … 1 from 60 m: the beam is a far-away guide, not a wall of light
 vec3 rotY(vec3 p, float a) {
   float c = cos(a), s = sin(a);
   return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
@@ -50,13 +51,14 @@ void main() {
   float dist = distance(cameraPosition, origin);
   vec3 p = position;
   vEdge = 1.0;
+  vNear = smoothstep(14.0, 60.0, dist);
   if (aPart < 0.5) {
     p = vec3(position.x * uRadius, 0.04, position.z * uRadius);
   } else if (aPart < 1.5) {
     float h = clamp(uRadius * 0.4, 0.7, 2.4);
     p = vec3(position.x * uRadius, position.y * h, position.z * uRadius);
   } else if (aPart < 2.5) {
-    float w = max(clamp(uRadius * 0.16, 0.3, 0.9), dist * 0.011);       // never thinner than a few pixels
+    float w = max(clamp(uRadius * 0.1, 0.2, 0.55), dist * 0.0075);       // never thinner than a few pixels
     p = vec3(position.x * w, position.y * ${BEAM_HEIGHT.toFixed(1)}, position.z * w);
     vec2 toCam = cameraPosition.xz - origin.xz;
     float l = length(toCam);
@@ -84,20 +86,23 @@ uniform vec3 uColor;
 uniform float uTime;
 uniform float uFade;
 uniform float uHasNext;
+uniform float uRadius;
 varying vec2 vUv;
 varying float vPart;
 varying float vEdge;
+varying float vNear;
 void main() {
   float a = 0.0, body = 0.5, glow = 1.0;
   if (vPart < 0.5) {
     float r = length(vUv);
     float ang = atan(vUv.y, vUv.x);
     float d = abs(r - 0.95);
-    float line = 1.0 - smoothstep(0.0, 0.05, d);
+    float lw = clamp(0.09 / max(uRadius, 0.5), 0.012, 0.05);      // a ~9 cm line whatever the radius (big rings were painted half a metre thick)
+    float line = 1.0 - smoothstep(0.0, lw, d);
     float dash = 0.62 + 0.38 * sin(ang * 12.0 + uTime * 1.5);
-    float halo = exp(-d * 9.0) * 0.42;
+    float halo = exp(-d * 12.0) * 0.2;
     float inside = 1.0 - smoothstep(0.9, 0.96, r);
-    float fill = inside * (0.08 + 0.17 * r * r);
+    float fill = inside * (0.03 + 0.07 * r * r);
     float pr = fract(uTime * 0.45);
     float pulse = inside * (1.0 - smoothstep(0.0, 0.07, abs(r - (1.0 - pr) * 0.95))) * pr * (1.0 - pr) * 2.4;
     float chev = 0.0;
@@ -109,12 +114,12 @@ void main() {
     glow = 1.0 + line * 0.9 + chev;
   } else if (vPart < 1.5) {
     float k = 1.0 - vUv.y;
-    a = k * k * 0.5 * (0.8 + 0.2 * sin(vUv.x * 150.8 - uTime * 2.0));
+    a = k * k * 0.22 * (0.8 + 0.2 * sin(vUv.x * 150.8 - uTime * 2.0));
     body = 0.25;
   } else if (vPart < 2.5) {
     float k = 1.0 - vUv.y;
     float core = vEdge * vEdge * vEdge;
-    a = (core * 0.92 + 0.08) * (pow(k, 1.7) + 0.05 * k) * (0.86 + 0.14 * sin(vUv.y * 70.0 - uTime * 5.0));
+    a = (core * 0.92 + 0.08) * (pow(k, 1.7) + 0.05 * k) * (0.86 + 0.14 * sin(vUv.y * 70.0 - uTime * 5.0)) * mix(0.1, 0.6, vNear);
     body = 0.3;
     glow = 1.0 + core * 0.35;
   } else if (vPart < 3.5) {
@@ -355,7 +360,7 @@ export function createMarkers(game) {
       }
       u.uYaw.value = m._yaw;
       u.uFade.value = m._fade * m._fade * (3 - 2 * m._fade);
-      mesh.visible = !!m.visible;
+      mesh.visible = !!m.visible && game.mode !== 'cutscene';      // objective / enemy markers never float through a cutscene
       const e = mesh.matrix.elements;           // translation only: the shader does the rest
       e[12] = p.x; e[13] = p.y; e[14] = p.z;
       mesh.matrixWorldNeedsUpdate = true;

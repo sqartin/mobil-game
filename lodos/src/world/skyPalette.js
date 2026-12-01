@@ -18,6 +18,8 @@
 import * as THREE from 'three';
 import { clamp, clamp01, smoothstep } from '../core/util.js';
 
+const WINTER = 1;          // 0 = the old warm Aegean look, 1 = full winter grade
+
 export const SUN_SWITCH_ELEV = -4;
 
 // sun elevation keys in degrees
@@ -206,6 +208,20 @@ export function createPalette() {
         hemiInt *= 1 + 0.25 * fog;
       }
 
+      // --- winter grade (art direction "Son Bir Şans": a cold, grey Istanbul winter, even on a clear day)
+      // low pale sun, cold blue-grey light, a sky drained of saturation, the whole frame a notch darker
+      {
+        const W = WINTER;
+        for (const k of ['zenith', 'upper', 'midAway', 'midSun', 'horAway', 'horSun']) toGrey(p[k], 0.42 * W, 0.86, 0.93, 1.08, 1 - 0.18 * W);
+        p.sunLight.r *= 1 - 0.14 * W; p.sunLight.g *= 1 - 0.07 * W; p.sunLight.b *= 1 + 0.06 * W;
+        p.glow.multiplyScalar(1 - 0.45 * W);
+        toGrey(p.hemiSky, 0.35 * W, 0.88, 0.95, 1.1, 1);
+        toGrey(p.cloudLit, 0.4 * W, 0.9, 0.95, 1.05, 1 - 0.15 * W);
+        sunInt *= 1 - 0.38 * W;
+        hemiInt *= 1 - 0.12 * W;
+        exposure *= 1 - 0.14 * W;
+      }
+
       // a city under a low cloud deck is never pitch black: sodium glow bounced off the overcast
       const cg = night * Math.max(ov, fog * 0.8) * 0.012;
       if (cg > 0) {
@@ -237,8 +253,9 @@ export function createPalette() {
       const ir = p.sunLight.r * ds + p.moonLight.r * dm + p.hemiSky.r * ha;
       const ig = p.sunLight.g * ds + p.moonLight.g * dm + p.hemiSky.g * ha;
       const ib = p.sunLight.b * ds + p.moonLight.b * dm + p.hemiSky.b * ha;
-      p.waterDeep.setRGB(0.010 * ir, 0.105 * ig, 0.150 * ib);
-      p.waterShallow.setRGB(0.050 * ir, 0.400 * ig, 0.380 * ib);
+      // lacivert winter sea: deep navy body, shallows a cold slate blue (was a summer teal)
+      p.waterDeep.setRGB(0.006 * ir, 0.030 * ig, 0.115 * ib);
+      p.waterShallow.setRGB(0.030 * ir, 0.120 * ig, 0.250 * ib);
       const fk = 0.62 * (1 - 0.6 * night);
       p.foam.setRGB(fk * ir, fk * 1.03 * ig, fk * 1.06 * ib);
       p.envGround.setRGB(0.20 * ir, 0.19 * ig, 0.17 * ib);

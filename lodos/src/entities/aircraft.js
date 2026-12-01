@@ -658,7 +658,8 @@ export function createAircraft(game) {
             engine.setVolume(clamp01(pl.rpm * 1.25) * (mine ? 0.85 : pl.driver || pl.engineOn ? 1 : 0.45));
             engine.setPitch(pl.def.kind === 'jet' ? 0.55 + pl.rpm * 0.85 : 0.5 + pl.rpm * 0.75);
           }
-          if (wind) wind.setVolume(mine ? smoothstep(15, 70, pl.airspeed) * 0.9 : 0);
+          if (wind && !mine) { wind.stop(0.4); wind = null; }       // bailed out / got out: the cockpit air rush goes with the plane
+          if (wind) wind.setVolume(smoothstep(15, 70, pl.airspeed) * 0.9);
           if (wind) wind.setPitch(0.6 + clamp01(pl.airspeed / 80) * 0.9);
         } else if (engine && pl.rpm <= 0.05) stopAudio();
       }

@@ -74,7 +74,7 @@ export function createPlayer(game) {
 
   // ------------------------------------------------------------------ character
   function createCharacter() {
-    const ch = game.characters.create({ preset: 'player', kind: 'player', team: 'player', name: 'Deniz' });
+    const ch = game.characters.create({ preset: 'player', kind: 'player', team: 'player', name: 'Yasin' });
     return ch && ch.position ? ch : null;
   }
 

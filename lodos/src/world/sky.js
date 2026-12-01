@@ -77,6 +77,10 @@ const SEA_LEVEL = -0.5;
 const ENV_MIN_INTERVAL = 6;          // seconds (real time) between reflection-probe refreshes
 const ENV_ANGLE_COS = Math.cos(3.5 * DEG);
 const START_TIME = 17.5;
+// Winter climate (free roam): the weather keeps changing on its own, mostly grey and wet — rain is the most common
+// state, clear spells are short. [type, weight, min s, max s] (game seconds). Missions set their own weather and the
+// cycle waits while one runs.
+const CLIMATE = [['rain', 0.34, 150, 300], ['cloudy', 0.30, 120, 240], ['fog', 0.12, 90, 180], ['storm', 0.10, 90, 160], ['clear', 0.14, 60, 120]];
 const PHOTO_ON_LOW = false;          // measured ~10-15 % more expensive per frame (tests/harness/sky_cost.js): 'low' keeps the procedural sky
 const PHOTO_STAR_GAIN = 0.75;        // the night photograph already carries a faint star field
 
@@ -496,6 +500,20 @@ export function createSky(game) {
     const ratio = palette.luma / envLuma;
     return ratio > 1.3 || ratio < 0.77;
   }
+  let climateT = 45;
+  function updateClimate(dt) {
+    if (!sky.climate.enabled || game.mode !== 'play' || game.paused) return;
+    if (game.missions && game.missions.active === true) { climateT = Math.max(climateT, 40); return; }   // the mission owns the sky
+    climateT -= dt;
+    if (climateT > 0) return;
+    const rng = game.rng;
+    let total = 0;
+    for (const c of CLIMATE) if (c[0] !== weather.type) total += c[1];
+    let r = rng.next() * total, pick = CLIMATE[0];
+    for (const c of CLIMATE) { if (c[0] === weather.type) continue; r -= c[1]; if (r <= 0) { pick = c; break; } }
+    sky.setWeather(pick[0], 35);
+    climateT = rng.range(pick[2], pick[3]);
+  }
   /** Two-frame refresh (cube faces, then PMREM) so neither step shows up as a hitch. */
   function updateEnv() {
     if (!built || game.contextLost) return;
@@ -522,7 +540,7 @@ export function createSky(game) {
     const v = game.viewport;
     const px = Math.max(120, v.height * v.pixelRatio);
     pixelAngle = (game.camera.fov * DEG) / px;
-    if (built) skyU.uStars.value.y = clamp(1.35 * pixelAngle * 72, 0.07, 0.2);
+    if (built) skyU.uStars.value.y = clamp(1.2 * pixelAngle * 72, 0.06, 0.13);
   }
 
   function emitHour() {
@@ -544,6 +562,7 @@ export function createSky(game) {
     sunDirection, sunVector, moonVector, sunElevation: 0,
     nightFactor: 0, isNight: false,
     weather: 'clear', weatherTypes: WEATHER_TYPES,
+    climate: { enabled: true },          // winter weather cycle in free roam (updateClimate)
     rain: 0, wetness: 0, wind, lightning: 0,
     sun, hemi, fog, uniforms,
     exposure: 1,
@@ -603,6 +622,10 @@ export function createSky(game) {
     /** Set the clock (float hours, wraps). Everything derived is valid immediately. */
     setTime(h) {
       if (!Number.isFinite(+h)) return;
+      // a hard jump (new game, mission start, respawn): refresh the reflection probe at once, or the world keeps the
+      // old hour's sky in its reflections for seconds (dusk-pink kerbs and walls at ten in the morning)
+      let jump = Math.abs(+h - sky.timeOfDay) % 24; if (jump > 12) jump = 24 - jump;
+      if (jump > 0.4) envForce = true;
       sky.timeOfDay = +h;
       sanitizeTime();
       emitHour();
@@ -646,6 +669,7 @@ export function createSky(game) {
       }
       emitHour();
 
+      updateClimate(dt);
       weather.update(dt, (1 - sky.nightFactor) * (1 - palette.overcast));
       recompute();
       if (!built) return;
@@ -671,7 +695,9 @@ export function createSky(game) {
         fc.g * 0.55 + hemi.color.g * hemi.intensity * 0.30 + 0.025 + flash * 0.55,
         fc.b * 0.55 + hemi.color.b * hemi.intensity * 0.30 + 0.03 + flash * 0.6,
       );
-      rain.update(dt, wp.rain, wind, game.camera, pixelAngle, _rainColor);
+      // interiors are built 600 m above the street, under the same sky: no rain falls in a kitchen
+      const indoors = game.camera.position.y > 300;
+      rain.update(dt, indoors ? 0 : wp.rain, wind, game.camera, pixelAngle, _rainColor);
 
       updateEnv();
     },

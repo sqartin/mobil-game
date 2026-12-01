@@ -7,7 +7,7 @@
 //   FOOD_ITEMS        burger shop menu: heal amount, price; EAT_COOLDOWN seconds between meals
 //   CAFE_ITEMS        Kız Kulesi café menu (same rules as the burger menu)
 //   HOSPITAL_ITEMS    paid full heal (+ a cheaper first aid)
-//   OUTFITS           wardrobe: id, name, desc, price, look fields for characterModel.setOutfit (first = Deniz's own clothes)
+//   OUTFITS           wardrobe: id, name, desc, price, look fields for characterModel.setOutfit (first = Yasin's own clothes)
 //   findShopPois(world) → [{ kind, poi }]     every POI that is a shop: by name prefix (gun_shop, gun_shop_2, hospital,
 //                     hospital_2, burger_shop_1.., clothing_store_1..) or by type; missing POIs are simply skipped.
 
@@ -106,7 +106,7 @@ export const HOSPITAL_ITEMS = Object.freeze([
 
 /** Wardrobe. Fields are the look overrides accepted by characterModel.applyOutfit. */
 export const OUTFITS = Object.freeze([
-  { id: 'kot', name: 'Kot ceket', desc: 'Deniz\'in kendi kıyafeti', price: 0, look: { top: 'jacket', bottom: 'pants', hat: null, glasses: false, topColor: 0x3f6a94, accent: 0xf4f1ea, bottomColor: 0x1c2533, shoeColor: 0xe9e6df } },
+  { id: 'kot', name: 'Kot ceket', desc: 'Yasin\'in kendi kıyafeti', price: 0, look: { top: 'jacket', bottom: 'pants', hat: null, glasses: false, topColor: 0x3f6a94, accent: 0xf4f1ea, bottomColor: 0x1c2533, shoeColor: 0xe9e6df } },
   { id: 'beyaz', name: 'Beyaz tişört', desc: 'Sade tişört, açık kot', price: 150, look: { top: 'tee', bottom: 'pants', hat: null, glasses: false, topColor: 0xf3f1ea, bottomColor: 0x4a6f99, shoeColor: 0xe9e6df } },
   { id: 'deri', name: 'Siyah deri ceket', desc: 'Güneş gözlüğüyle', price: 900, look: { top: 'jacket', bottom: 'pants', hat: null, glasses: true, topColor: 0x18181b, accent: 0x9a2b2b, bottomColor: 0x22252b, shoeColor: 0x111113 } },
   { id: 'esofman', name: 'Turkuaz eşofman', desc: 'Beyaz şeritli takım', price: 400, look: { top: 'track', bottom: 'track', hat: null, glasses: false, topColor: 0x138a86, accent: 0xf4f4f2, bottomColor: 0x138a86, shoeColor: 0xf0f0ee } },

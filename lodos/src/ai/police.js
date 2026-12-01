@@ -628,7 +628,8 @@ export function createPolice(game) {
           n.goTo(_w, _walk);
         }
       }
-    } else if (u.officers.length > 1 && (game.time.frame & 7) === 0) {
+    } else if (u.officers.length > 1 && game.time.elapsed - (u.followAt || 0) > 1.2) {   // (a frame-parity test missed some units for good)
+      u.followAt = game.time.elapsed;
       for (let i = 1; i < u.officers.length; i++) {         // keep up with the leader
         const n = u.officers[i];
         if (!onFoot(n)) continue;

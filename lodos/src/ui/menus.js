@@ -376,6 +376,7 @@ export function createMenus(game, layer, deps) {
       scr.appendChild(col);
       const logo = h('div', 'lm-logo');
       logo.innerHTML = logoSVG('lg-title');
+      logo.appendChild(h('div', 'lm-tagline', 'Son Bir Şans'));       // the story's name under the wordmark
       col.appendChild(logo);
       const hasSave = flowReady() && game.flow.hasSave === true;
       list(col, [
@@ -409,7 +410,7 @@ export function createMenus(game, layer, deps) {
       const where = whereLine();
       if (where) head.appendChild(h('div', 'lm-where', where));
       col.appendChild(head);
-      const dev = game.devmenu && game.devmenu.isStub !== true && typeof game.devmenu.open === 'function';
+      const dev = game.devmenu && game.devmenu.isStub !== true && typeof game.devmenu.open === 'function' && game.settings.devTools === true;
       const fit = game.fitness && game.fitness.isStub !== true && typeof game.fitness.renderPanel === 'function';
       list(col, [
         ['Devam Et', () => hide()],

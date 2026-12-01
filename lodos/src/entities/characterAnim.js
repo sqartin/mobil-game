@@ -92,6 +92,27 @@ const POSE_DEF = {
   lean: { b: { [B.HIPS]: [-0.08, 0, 0], [B.SPINE]: [-0.05, 0, 0], [B.NECK]: [0.1, 0, 0], [B.UAL]: [-0.3, -1.05, 0.08], [B.UAR]: [-0.36, 1.05, -0.08], [B.LAL]: [-1.55, 0, 0], [B.LAR]: [-1.5, 0, 0] } },
   phone: { b: { [B.UAR]: [-0.7, 0.55, -0.42], [B.LAR]: [-2.35, 0, 0], [B.HEAD]: [0.04, -0.12, 0.13], [B.UAL]: [0, 0, 0.07], [B.LAL]: [-0.15, 0, 0] } },
   point: { b: { [B.CHEST]: [0, 0.18, 0], [B.UAR]: [-1.47, 0, 0.1], [B.LAR]: [-0.06, 0, 0], [B.UAL]: [0, 0, 0.08], [B.LAL]: [-0.2, 0, 0] } },
+  // ---- cutscene actions (story/data scripts stage the narrated moments with these)
+  // reach: lean over a table, right hand out and down (grabbing an olive, putting an envelope down)
+  reach: { rate: 3.6, b: { [B.SPINE]: [0.3, 0, 0], [B.CHEST]: [0.12, 0, 0], [B.NECK]: [0.08, 0, 0], [B.HEAD]: [0.18, 0, 0], [B.UAR]: [-1.0, 0, 0.08], [B.LAR]: [-0.3, 0, 0], [B.UAL]: [-0.15, 0, 0.08], [B.LAL]: [-0.35, 0, 0] } },
+  // give: right arm held out at chest height (handing over a photo / envelope)
+  give: { rate: 3.6, b: { [B.SPINE]: [0.08, 0, 0], [B.UAR]: [-1.2, 0.15, 0.12], [B.LAR]: [-0.55, 0, 0], [B.UAL]: [-0.1, 0, 0.06], [B.LAL]: [-0.3, 0, 0] } },
+  // offer: a hand held out low, palm up (a mother holding out her hand to be kissed / held)
+  offer: { rate: 3.6, b: { [B.UAR]: [-0.75, 0, 0.12], [B.LAR]: [-0.55, 0, 0], [B.UAL]: [-0.12, 0, 0.06], [B.LAL]: [-0.4, 0, 0] } },
+  // bow: bent forward over an offered hand (hand kiss), both hands cupped in front
+  bow: { rate: 3.6, b: { [B.SPINE]: [0.42, 0, 0], [B.CHEST]: [0.2, 0, 0], [B.NECK]: [0.12, 0, 0], [B.HEAD]: [0.12, 0, 0], [B.UAR]: [-0.95, 0, 0.22], [B.LAR]: [-0.95, 0, 0], [B.UAL]: [-0.9, 0, -0.22], [B.LAL]: [-1.0, 0, 0] } },
+  // hug: arms wrapped forward and in, head tipped to the side
+  hug: { rate: 3.6, b: { [B.SPINE]: [0.16, 0, 0], [B.CHEST]: [0.06, 0, 0], [B.HEAD]: [0.2, 0, 0.22], [B.UAL]: [-0.92, 0, -0.55], [B.UAR]: [-0.92, 0, 0.55], [B.LAL]: [-1.55, 0, 0], [B.LAR]: [-1.55, 0, 0] } },
+  // shove: both arms thrust straight out (a push on the shoulder)
+  shove: { rate: 7, b: { [B.SPINE]: [0.18, 0, 0], [B.CHEST]: [0.05, 0.12, 0], [B.UAL]: [-1.45, 0, -0.12], [B.UAR]: [-1.45, 0, 0.12], [B.LAL]: [-0.12, 0, 0], [B.LAR]: [-0.12, 0, 0] } },
+  // head_down: chin to chest, shoulders in (shame, grief)
+  head_down: { rate: 3.6, b: { [B.SPINE]: [0.12, 0, 0], [B.NECK]: [0.38, 0, 0], [B.HEAD]: [0.32, 0, 0], [B.SHL]: [0, 0, -0.08], [B.SHR]: [0, 0, 0.08], [B.UAL]: [-0.12, 0, -0.04], [B.UAR]: [-0.12, 0, 0.04], [B.LAL]: [-0.4, 0, 0], [B.LAR]: [-0.4, 0, 0] } },
+  // tremble: both hands held up in front, shaking (the motion layer adds the shiver)
+  tremble: { rate: 7, b: { [B.SPINE]: [0.06, 0, 0], [B.HEAD]: [0.1, 0, 0], [B.UAL]: [-0.7, 0, -0.18], [B.UAR]: [-0.7, 0, 0.18], [B.LAL]: [-1.5, 0, 0], [B.LAR]: [-1.5, 0, 0] } },
+  // hold: both hands up in front of the chest, head bowed over what they hold (a photo, a letter)
+  hold: { rate: 3.6, b: { [B.SPINE]: [0.06, 0, 0], [B.NECK]: [0.22, 0, 0], [B.HEAD]: [0.3, 0, 0], [B.UAL]: [-0.45, 0, -0.28], [B.UAR]: [-0.45, 0, 0.28], [B.LAL]: [-1.8, 0, 0], [B.LAR]: [-1.8, 0, 0] } },
+  // laugh: thrown back a little, hand on the belly (the motion layer bounces the chest)
+  laugh: { rate: 7, b: { [B.SPINE]: [-0.1, 0, 0], [B.HEAD]: [-0.22, 0, 0], [B.UAR]: [-0.45, 0, -0.1], [B.LAR]: [-1.6, 0, 0], [B.UAL]: [-0.1, 0, 0.1], [B.LAL]: [-0.3, 0, 0] } },
   cheer: { b: { [B.SPINE]: [-0.08, 0, 0], [B.UAL]: [-0.2, 0, 2.5], [B.UAR]: [-0.2, 0, -2.5], [B.LAL]: [-0.3, 0, 0.3], [B.LAR]: [-0.3, 0, -0.3], [B.HEAD]: [-0.15, 0, 0] } },
   drive: { legs: true, b: { ...CAR_LEGS, [B.HIPS]: [-0.2, 0, 0], [B.SPINE]: [0.06, 0, 0], [B.NECK]: [0.12, 0, 0], [B.UAL]: [-0.92, 0, -0.1], [B.UAR]: [-0.92, 0, 0.1], [B.LAL]: [-0.72, 0, 0], [B.LAR]: [-0.72, 0, 0] } },
   passenger: { legs: true, b: { ...CAR_LEGS, [B.HIPS]: [-0.22, 0, 0], [B.SPINE]: [0.06, 0, 0], [B.NECK]: [0.14, 0, 0], [B.UAL]: [-0.4, 0, 0.05], [B.UAR]: [-0.4, 0, -0.05], [B.LAL]: [-0.85, 0, 0], [B.LAR]: [-0.85, 0, 0] } },
@@ -105,7 +126,7 @@ for (const name of POSES) {
   for (const k in d.b) { const i = +k; a[i * 3] = d.b[k][0]; a[i * 3 + 1] = d.b[k][1]; a[i * 3 + 2] = d.b[k][2]; }
   // upper-body poses leave the leg IK (and the hips twist) alone so the character can keep walking
   for (let i = 0; i < BONE_COUNT; i++) mask[i] = d.legs ? 1 : (i >= B.ULL || i === B.HIPS ? 0 : 1);
-  POSE[name] = { a, mask, drop: d.drop || 0, legs: !!d.legs };
+  POSE[name] = { a, mask, drop: d.drop || 0, legs: !!d.legs, rate: d.rate || 0 };     // rate: blend speed (1/s) of staged actions
 }
 
 // ---- weapon hold tables (gun model space: origin = grip, +Z barrel, +Y sights; see gameplay/weaponModels.js)
@@ -191,6 +212,7 @@ export class Animator {
       recline: 0,        // extra lean back (rad) of the drive / passenger pose in a low cabin
       swim: false,       // floating in deep water (speed = swim speed)
       steer: 0,          // -1..1 (+ = right) for the 'drive' pose
+      grips: null,       // { L, R, frame }: handlebar grips (local to frame = vehicle group) for the seated rider's hands
       ragdoll: false, tumble: 0, dead: false, getup: -1,
       climb: -1,         // 0..1 progress of climbing out of the water / mantling onto an edge, -1 = none
       climbStage: 0, climbU: 0, climbRungs: 1, climbFace: null, climbVault: false, climbRail: 0, climbLand: false,
@@ -294,10 +316,13 @@ export class Animator {
         if (W.pose < 0.03) P.set(pose.a);
         this.poseName = I.pose;
       }
-      const k = dampK(9, dt);
+      const k = dampK(pose.rate || 9, dt);
       for (let i = 0; i < N3; i++) P[i] += (pose.a[i] - P[i]) * k;
     }
-    W.pose += ((pose && !limp ? 1 : 0) - W.pose) * dampK(pose ? 8 : 6, dt);
+    // staged actions (reach, bow, hug …) move in and settle back at a readable, deliberate pace instead of snapping
+    this.poseRate = pose ? (pose.rate || 8) : (this.poseRate && this.poseRate < 6 ? this.poseRate : 6);
+    W.pose += ((pose && !limp ? 1 : 0) - W.pose) * dampK(this.poseRate, dt);
+    if (!pose && W.pose < 0.02) this.poseRate = 0;
     const wantLegs = pose && pose.legs ? 1 : 0;
     this.poseLegs += (wantLegs - this.poseLegs) * dampK(8, dt);
     this.poseDrop += ((pose && !I.seated ? pose.drop : 0) - this.poseDrop) * dampK(7, dt);
@@ -481,6 +506,19 @@ export class Animator {
       }
     }
 
+    // ---- speaking (dialogue lines): the head keeps time with the words — nods, small tilts, a breath in the chest —
+    // also for seated / posed speakers that have no talk gesture, so a talking face is never a statue
+    this.speakW = (this.speakW || 0) + ((I.speak && !limp ? 1 : 0) - (this.speakW || 0)) * dampK(6, dt);
+    if (this.speakW > 0.01) {
+      const q = t * 1.0 + (this.seed % 17), sw = this.speakW;
+      const beat = Math.sin(q * 6.9) * 0.6 + Math.sin(q * 11.7 + 1.3) * 0.4;        // syllable-ish rhythm
+      T[B.HEAD * 3] += (0.03 * beat + 0.02 * Math.sin(q * 2.1)) * sw;
+      T[B.HEAD * 3 + 1] += 0.05 * Math.sin(q * 1.7 + 0.6) * sw;
+      T[B.HEAD * 3 + 2] += 0.03 * Math.sin(q * 1.1) * sw;
+      T[B.NECK * 3] += 0.015 * beat * sw;
+      T[B.CHEST * 3] += 0.012 * Math.sin(q * 2.6) * sw;
+    }
+
     // ---- aim: torso turns to the aim yaw, arms follow the pitch
     if (W.aim > 0.002) {
       const a = W.aim, pitch = clamp(I.aimPitch === I.aimPitch ? I.aimPitch : 0, -1.2, 1.2), yaw = clamp(I.aimYaw === I.aimYaw ? I.aimYaw : 0, -1.25, 1.25);
@@ -576,6 +614,7 @@ export class Animator {
     bones[B.HIPS].position.z = hipsZ * (1 - W.rag);
     if (W.swim > 0.002) this._swimArms();
     if (I.climb >= 0 && I.ledge && !limp) this._climbHands();
+    if (I.grips && I.seated && !limp && !I.gear && W.gear < 0.05 && W.pose > 0.01 && (this.poseName === 'ride' || this.poseName === 'drive')) this._gripHands(W.pose);
     this._weaponHold(dt, limp);
     // finger curl for skinned hands (characterSkins reads model.handCurl): relaxed, gripping a gun / the wheel, fist
     const hc = this.model.handCurl || (this.model.handCurl = { L: 0.3, R: 0.3 });
@@ -734,6 +773,44 @@ export class Animator {
       _W.subVectors(_H, _W);
       _p.set(0, 0, 0).addScaledVector(_by, -1).addScaledVector(_bx, 0.35).addScaledVector(_bz, -0.1);
       this._arm(B.SHL, B.UAL, B.LAL, B.HAL, _W, _qa, _p, sc, lw);
+    }
+  }
+
+  /**
+   * Seated rider (bike / scooter / jet ski): both hands on the handlebar grips. in.grips = { L, R, frame } with L / R in
+   * the local space of `frame` (the vehicle group). The torso first tips further forward when the bars are out of reach.
+   */
+  _gripHands(w) {
+    const G = this.in.grips, fr = G.frame, bones = this.bones, m = this.model;
+    if (!fr || !fr.matrixWorld || !G.L || !G.R) return;
+    bones[B.CHEST].updateWorldMatrix(true, false);
+    const e = m.group.matrixWorld.elements;
+    setV(_bx, e, 0); setV(_by, e, 4); setV(_bz, e, 8);
+    const sc = _bx.length() || 1;
+    _bx.divideScalar(sc); _by.normalize(); _bz.normalize();
+    _G.copy(G.L).applyMatrix4(fr.matrixWorld); _GR.copy(G.R).applyMatrix4(fr.matrixWorld);
+    // lean into the bars: shoulders → grips distance against the arm reach
+    bones[B.UAL].updateWorldMatrix(false, false); bones[B.UAR].updateWorldMatrix(false, false);
+    setV(_H, bones[B.UAL].matrixWorld.elements, 12); setV(_S, bones[B.UAR].matrixWorld.elements, 12);
+    _H.add(_S).multiplyScalar(0.5);
+    _W.copy(_G).add(_GR).multiplyScalar(0.5);
+    const reach = (bones[B.LAL].position.length() + bones[B.HAL].position.length()) * sc;
+    const excess = _H.distanceTo(_W) - 0.9 * reach;
+    if (excess > 0) {
+      bones[B.SPINE].rotation.x += clamp(excess / (0.42 * sc), 0, 0.45) * w;
+      bones[B.CHEST].updateWorldMatrix(true, false);
+    }
+    for (let side = 0; side < 2; side++) {
+      const ws = side === 0 ? w : w * (1 - this.w.aim);      // drive-by: the right arm aims (one-handed), the left steers
+      if (ws < 0.01) continue;
+      const sh = side === 0 ? B.SHL : B.SHR, ua = side === 0 ? B.UAL : B.UAR;
+      bones[sh].updateWorldMatrix(false, false); bones[ua].updateWorldMatrix(false, false);
+      setV(_H, bones[ua].matrixWorld.elements, 12);
+      const grip = side === 0 ? _G : _GR;
+      // wrist a palm's width back from the grip towards the shoulder, a little above it (palm over the bar)
+      _W.subVectors(_H, grip).normalize().multiplyScalar(0.07 * sc).add(grip).addScaledVector(_by, 0.02 * sc);
+      _p.set(0, 0, 0).addScaledVector(_by, -0.7).addScaledVector(_bx, side === 0 ? 0.7 : -0.7).addScaledVector(_bz, -0.2);
+      this._arm(sh, ua, side === 0 ? B.LAL : B.LAR, side === 0 ? B.HAL : B.HAR, _W, null, _p, sc, ws);
     }
   }
 
@@ -982,6 +1059,14 @@ export class Animator {
       const p = Math.sin(q * 9.5);
       T[B.UAL * 3 + 2] += 0.22 * p * w; T[B.UAR * 3 + 2] -= 0.22 * p * w; T[B.LAL * 3 + 2] += 0.3 * p * w; T[B.LAR * 3 + 2] -= 0.3 * p * w;
       if (p > 0.95 && this.dropVel < 0.3) this.dropVel += 14 * dt * w;
+    } else if (name === 'tremble') {
+      const tr = (Math.sin(q * 31) * 0.035 + Math.sin(q * 19) * 0.02) * w;
+      T[B.LAL * 3] += tr; T[B.LAR * 3] -= tr; T[B.UAL * 3 + 2] += tr * 0.5; T[B.UAR * 3 + 2] -= tr * 0.5;
+    } else if (name === 'laugh') {
+      const b = Math.abs(Math.sin(q * 7.5)) * w;
+      T[B.SPINE * 3] -= 0.06 * b; T[B.HEAD * 3] -= 0.08 * b; T[B.CHEST * 3] += 0.04 * Math.sin(q * 15) * w;
+    } else if (name === 'hug') {
+      T[B.SPINE * 3 + 1] += 0.05 * Math.sin(q * 0.8) * w;          // a slow sway while holding on
     } else if (name === 'phone') {
       T[B.HEAD * 3] += 0.03 * Math.sin(q * 2.2) * w; T[B.LAL * 3] += 0.08 * Math.sin(q * 1.1) * w;
     } else if (name === 'lean') {

@@ -30,6 +30,8 @@ export function createDialogue(game, stackEl) {
     if (!audio || audio.isStub || typeof audio.voice !== 'function') return;
     try { line.voice = audio.voice({ speaker: line.who, text: line.text }) || null; } catch (err) { line.voice = null; }
     if (line.voice) line.seconds = Math.max(line.seconds, line.voice.duration + VOICE_TAIL);
+    // no recording: the speaker "talks" in gibberish (vızvız) for most of the reading time
+    else if (line.who && typeof audio.babble === 'function') line.voice = audio.babble(line.who, line.text, line.seconds * 0.85) || null;
   }
   function stopVoice(line) {
     if (line && line.voice) { try { line.voice.stop(0.08); } catch (err) { /* gone */ } line.voice = null; }

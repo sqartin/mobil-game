@@ -487,17 +487,18 @@ export function createGear(game) {
         e.on('player:wasted', () => {
           silence(0.2);
           const ch = char();
-          para.cancel(ch); if (jet.equipped) equipJet(false);
+          para.cancel(ch); wind(false); if (jet.equipped) equipJet(false);
           hasChute = false; save();
           if (ch) para.setPack(ch, false);
         }),
-        e.on('player:spawned', () => { const ch = char(); para.cancel(ch); if (ch) para.setPack(ch, hasChute && !jet.equipped); }),
+        e.on('player:spawned', () => { const ch = char(); para.cancel(ch); wind(false); if (ch) para.setPack(ch, hasChute && !jet.equipped); }),
         e.on('player:character', () => { const ch = char(); if (ch) { para.setPack(ch, hasChute && !jet.equipped); if (jet.equipped) jet.equip(ch); } }),
         e.on('player:enterVehicle', (ev2) => {
           const ch = char();
           const rd = real(game.audio) ? game.audio.radio : null;     // bicycles have no radio (the radio follows this event itself)
           if (ev2 && ev2.vehicle && ev2.vehicle.def && ev2.vehicle.def.pedal && rd && typeof rd.setActive === 'function') rd.setActive(false);
           if (para.state !== 'none') para.cancel(ch);
+          wind(false);
           if (jet.equipped) dropJet(TXT.jetLost);
           silence(0.2);
           if (ch) para.setPack(ch, false);
@@ -546,6 +547,9 @@ export function createGear(game) {
         if (para.state === 'none' && !jet.equipped && !ch.swimming && !ch.climbing && ch.state === 'fall' && ch.body && num(ch.velocity.y) < FALL_VY) {
           if (altitude === altitude && altitude > FALL_AGL) startFall(ch);
         }
+        // knocked into a ragdoll under the canopy (car / blast hit): the chute collapses instead of floating above a
+        // body that falls without drag
+        if (para.state !== 'none' && ch.state === 'ragdoll') para.cancel(ch);
         if (para.state !== 'none') {
           para.ctl.x = play_ ? clamp(num(inp.moveX), -1, 1) : 0;
           para.ctl.y = play_ ? clamp(num(inp.moveY), -1, 1) : 0;

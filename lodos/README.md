@@ -1,6 +1,6 @@
 # LODOS Körfezi
 
-Özgün, açık dünya bir aksiyon oyunu: kurgusal bir Ege liman şehri, 10 görevlik hikâye modu, araç fiziği,
+Özgün, açık dünya bir aksiyon oyunu: İstanbul'da geçen "Son Bir Şans" hikâyesi (8 bölüm, 15 görev, seçimler ve 3 final), araç fiziği,
 trafik, yayalar, polis takibi, silahlar, gece/gündüz döngüsü ve hava durumu. Telefon (dokunmatik), klavye/fare ve
 oyun kumandası ile oynanır. Tarayıcıda (WebGL2) ve Android uygulaması (WebView) olarak çalışır.
 
@@ -18,3 +18,6 @@ Fotoğrafik dokular, HDR gökyüzleri ve sokak eşyası modelleri Poly Haven'dan
 Diğer her şey (araçlar, karakterler, binalar, ses, müzik) kodla üretilir.
 
 Mimari ve modül sözleşmesi: `ARCHITECTURE.md`.
+
+Proje ve geliştirme geçmişi: `docs/GELISTIRME_GECMISI.md`.
+Başka bir bilgisayara kurulum: `docs/KURULUM.md`.

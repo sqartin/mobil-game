@@ -93,6 +93,20 @@ export function createUI(game) {
 
   // ------------------------------------------------------------------ global listeners
   let unlockDone = false;
+  // browsers keep audio muted until the first gesture: invite it on the title screen so the theme starts right away
+  const tapHint = document.createElement('div');
+  tapHint.className = 'sbs-tap';
+  tapHint.textContent = 'Müziği başlatmak için ekrana dokun ya da bir tuşa bas';
+  const tapCss = document.createElement('style');
+  tapCss.textContent = '.sbs-tap{position:fixed;left:0;right:0;bottom:max(13vh,52px);text-align:center;z-index:45;pointer-events:none;font:600 clamp(12px,1.6vmin,15px)/1 "Barlow Condensed",sans-serif;letter-spacing:.32em;text-transform:uppercase;color:var(--muted);text-shadow:0 1px 8px rgba(0,0,0,.9);animation:sbs-tap 1.6s ease-in-out infinite}@keyframes sbs-tap{0%,100%{opacity:.25}50%{opacity:1}}';
+  document.head.appendChild(tapCss);
+  (game.uiRoot || document.body).appendChild(tapHint);
+  const tapTimer = setInterval(() => {
+    const a = game.audio;
+    const done = !a || a.isStub || a.unlocked === true;
+    tapHint.style.display = !done && game.mode === 'menu' ? '' : 'none';
+    if (done) { clearInterval(tapTimer); tapHint.remove(); }
+  }, 300);
   const unlock = () => {
     if (unlockDone) return;
     const a = game.audio;
@@ -146,6 +160,7 @@ export function createUI(game) {
     for (const off of offs) off();
     window.removeEventListener('keydown', onKey);
     unlockDone = true;
+    clearInterval(tapTimer); tapHint.remove(); tapCss.remove();
     window.removeEventListener('pointerdown', unlock, true);
     window.removeEventListener('keydown', unlock, true);
     window.removeEventListener('touchend', unlock, true);
@@ -161,7 +176,7 @@ export function createUI(game) {
     init() {
       hud.initMinimap();
       // the dev menu owns a DEV button + "HİLE AÇIK" tag in the top-right corner: keep the HUD column clear of it
-      if (game.devmenu && game.devmenu.isStub !== true) root.classList.add('has-dev');
+      if (game.devmenu && game.devmenu.isStub !== true && game.settings.devTools === true) root.classList.add('has-dev');
     },
     frameUpdate,
     lateUpdate(dt) { healthBars.update(dt); },

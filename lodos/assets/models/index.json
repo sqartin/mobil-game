@@ -251,5 +251,214 @@
   ],
   "bytes": 168880,
   "name": "Wooden Crate 02"
+ },
+ "sofa_02": {
+  "file": "models/sofa_02.glb",
+  "triangles": 2200,
+  "size": [
+   1.807,
+   0.709,
+   0.818
+  ],
+  "bytes": 156508,
+  "name": "sofa_02"
+ },
+ "ArmChair_01": {
+  "file": "models/ArmChair_01.glb",
+  "triangles": 2199,
+  "size": [
+   0.848,
+   1.065,
+   0.766
+  ],
+  "bytes": 197888,
+  "name": "ArmChair_01"
+ },
+ "modern_coffee_table_01": {
+  "file": "models/modern_coffee_table_01.glb",
+  "triangles": 1200,
+  "size": [
+   0.6,
+   0.39,
+   1.202
+  ],
+  "bytes": 112608,
+  "name": "modern_coffee_table_01"
+ },
+ "throw_pillows_01": {
+  "file": "models/throw_pillows_01.glb",
+  "triangles": 900,
+  "size": [
+   0.934,
+   0.449,
+   0.448
+  ],
+  "bytes": 246288,
+  "name": "throw_pillows_01"
+ },
+ "Television_01": {
+  "file": "models/Television_01.glb",
+  "triangles": 1200,
+  "size": [
+   0.6,
+   0.457,
+   0.471
+  ],
+  "bytes": 175964,
+  "name": "Television_01"
+ },
+ "painted_wooden_cabinet": {
+  "file": "models/painted_wooden_cabinet.glb",
+  "triangles": 1400,
+  "size": [
+   1.194,
+   1.182,
+   0.616
+  ],
+  "bytes": 183960,
+  "name": "painted_wooden_cabinet"
+ },
+ "wooden_bookshelf_worn": {
+  "file": "models/wooden_bookshelf_worn.glb",
+  "triangles": 2200,
+  "size": [
+   1.374,
+   2.063,
+   0.581
+  ],
+  "bytes": 248776,
+  "name": "wooden_bookshelf_worn"
+ },
+ "potted_plant_04": {
+  "file": "models/potted_plant_04.glb",
+  "triangles": 1400,
+  "size": [
+   0.166,
+   0.267,
+   0.177
+  ],
+  "bytes": 209460,
+  "name": "potted_plant_04"
+ },
+ "wooden_table_02": {
+  "file": "models/wooden_table_02.glb",
+  "triangles": 196,
+  "size": [
+   1.134,
+   0.8,
+   0.706
+  ],
+  "bytes": 112560,
+  "name": "wooden_table_02"
+ },
+ "painted_wooden_chair_01": {
+  "file": "models/painted_wooden_chair_01.glb",
+  "triangles": 724,
+  "size": [
+   0.432,
+   0.956,
+   0.54
+  ],
+  "bytes": 161928,
+  "name": "painted_wooden_chair_01"
+ },
+ "tea_set_01": {
+  "file": "models/tea_set_01.glb",
+  "triangles": 2400,
+  "size": [
+   0.918,
+   0.163,
+   0.483
+  ],
+  "bytes": 162736,
+  "name": "tea_set_01"
+ },
+ "electric_stove": {
+  "file": "models/electric_stove.glb",
+  "triangles": 2641,
+  "size": [
+   0.503,
+   0.858,
+   0.645
+  ],
+  "bytes": 258960,
+  "name": "electric_stove"
+ },
+ "vintage_electric_kettle": {
+  "file": "models/vintage_electric_kettle.glb",
+  "triangles": 1645,
+  "size": [
+   0.32,
+   0.304,
+   0.248
+  ],
+  "bytes": 220984,
+  "name": "vintage_electric_kettle"
+ },
+ "painted_wooden_cabinet_02": {
+  "file": "models/painted_wooden_cabinet_02.glb",
+  "triangles": 966,
+  "size": [
+   0.997,
+   2.569,
+   0.722
+  ],
+  "bytes": 138760,
+  "name": "painted_wooden_cabinet_02"
+ },
+ "vintage_day_bed": {
+  "file": "models/vintage_day_bed.glb",
+  "triangles": 2000,
+  "size": [
+   1.973,
+   1.127,
+   0.855
+  ],
+  "bytes": 239308,
+  "name": "vintage_day_bed"
+ },
+ "painted_wooden_nightstand": {
+  "file": "models/painted_wooden_nightstand.glb",
+  "triangles": 470,
+  "size": [
+   0.505,
+   0.616,
+   0.509
+  ],
+  "bytes": 146592,
+  "name": "painted_wooden_nightstand"
+ },
+ "wall_clock": {
+  "file": "models/wall_clock.glb",
+  "triangles": 1398,
+  "size": [
+   0.32,
+   0.32,
+   0.047
+  ],
+  "bytes": 163628,
+  "name": "wall_clock"
+ },
+ "hanging_picture_frame_01": {
+  "file": "models/hanging_picture_frame_01.glb",
+  "triangles": 603,
+  "size": [
+   0.593,
+   0.841,
+   0.015
+  ],
+  "bytes": 91280,
+  "name": "hanging_picture_frame_01"
+ },
+ "standing_picture_frame_01": {
+  "file": "models/standing_picture_frame_01.glb",
+  "triangles": 602,
+  "size": [
+   0.1,
+   0.25,
+   0.2
+  ],
+  "bytes": 106880,
+  "name": "standing_picture_frame_01"
  }
 }

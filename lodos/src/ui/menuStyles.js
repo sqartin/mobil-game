@@ -15,6 +15,8 @@ export const MENU_CSS = `
   padding: calc(var(--safe-t) + clamp(16px, 6vmin, 64px)) 16px calc(var(--safe-b) + clamp(44px, 11vmin, 96px)) var(--col-x); }
 .lm-logo { flex: none; width: clamp(210px, 33vw, 460px); max-width: 100%; color: var(--text); margin-bottom: clamp(14px, 5.5vmin, 54px); }
 #ui-root .lm-logo svg { width: 100%; height: auto; }
+.lm-tagline { margin-top: .7em; padding-top: .6em; border-top: 1px solid var(--line); font-family: var(--font-display); font-weight: 600;
+  font-size: clamp(12px, 1.9vmin, 17px); letter-spacing: .42em; text-transform: uppercase; color: var(--accent); }
 .lm-list { display: flex; flex-direction: column; align-items: flex-start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none;
   padding: 2px 0; margin-left: calc(-1 * var(--ix)); }
 .lm-list::-webkit-scrollbar { display: none; }
@@ -87,6 +89,8 @@ export const MENU_CSS = `
 /* tabs (settings, controls sheet) */
 .lm-tabs { order: 3; flex: 1 1 100%; display: flex; gap: 0; margin: 0 calc(-1 * clamp(4px, 1vmin, 10px)); outline: none; overflow-x: auto; scrollbar-width: none; }
 .lm-tabs::-webkit-scrollbar { display: none; }
+/* touch: every tappable row is at least 44 px tall (tabs and option segments were 34-36 px) */
+#ui-root.is-touch .lm-tabs button, #ui-root.is-touch .lm-seg button { min-height: 44px; }
 .lm-tabs button { appearance: none; display: inline-flex; align-items: center; gap: .5em; flex: none; border: 0; background: none; cursor: pointer; outline: none; color: var(--muted);
   font-family: var(--font-display); font-weight: 600; font-size: 1.05em; letter-spacing: .1em; text-transform: uppercase; padding: .55em clamp(8px, 1.6vmin, 14px) .6em;
   box-shadow: inset 0 -2px 0 transparent; transition: color .15s, box-shadow .2s; min-height: 40px; }

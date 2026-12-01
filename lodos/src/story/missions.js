@@ -33,12 +33,12 @@ import { createContext, MissionAbort } from './missionContext.js';
 import { MISSIONS } from './data/index.js';
 
 const SLOT = 'story';
-const START_RADIUS = 3.2, REARM_RADIUS = 9, FAR = 45;
+const START_RADIUS = 3.2, REARM_RADIUS = 9, FAR = 45, HIGH_Y = 300;
 const real = (s) => !!s && s.isStub !== true;
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 export function createMissions(game) {
-  const progress = { done: [] };
+  const progress = { done: [], flags: {} };
   const list = MISSIONS.map((d) => ({ id: d.id, title: d.title, giver: d.giver, brief: d.brief, reward: d.reward, unlocked: false, done: false }));
   const pilot = { on: false, fast: false };
   const reserved = new Set();
@@ -61,8 +61,9 @@ export function createMissions(game) {
   function load() {
     const d = safe(() => game.save.get(SLOT, null));
     progress.done = d && Array.isArray(d.done) ? d.done.filter((id) => MISSIONS.some((x) => x.id === id)) : [];
+    progress.flags = d && d.flags && typeof d.flags === 'object' ? { ...d.flags } : {};
   }
-  function persist() { safe(() => game.save.set(SLOT, { done: progress.done.slice() })); }
+  function persist() { safe(() => game.save.set(SLOT, { done: progress.done.slice(), flags: { ...progress.flags } })); }
 
   // ------------------------------------------------------------------ world start markers
   function clearStarts() {
@@ -81,7 +82,7 @@ export function createMissions(game) {
       const s = { id: it.id, x: p.x, z: p.z, marker: null, blip: null };
       if (real(game.markers)) s.marker = safe(() => game.markers.add({ position: { x: p.x, y, z: p.z }, type: 'beacon', radius: 2.6, tag: 'mission-start' })) || null;
       const u = ui();
-      if (u && u.blips) s.blip = safe(() => u.blips.add({ target: { x: p.x, z: p.z }, type: 'mission', label: it.title, tag: 'mission-start' })) || null;
+      if (u && u.blips) s.blip = safe(() => u.blips.add({ target: { x: p.x, z: p.z }, type: 'mission', label: it.title, route: true, tag: 'mission-start' })) || null;
       starts.push(s);
     }
   }
@@ -104,15 +105,26 @@ export function createMissions(game) {
     if (real(game.flow) && game.mode === 'menu') return false;
     pendingFail = null;
     const my = ++runId;
-    const m = createContext(game, def, { retry: !!o.retry, pilot, reserved });
+    const m = createContext(game, def, { retry: !!o.retry, pilot, reserved, flags: progress.flags });
     ctx = m; current = { id: def.id, title: def.title }; lastDef = def;
     clearStarts();
     m._onFail = (err) => finish(my, err);
-    m.on('player:wasted', () => m.fail('Deniz bu sefer kalkamadı.'));
-    m.on('player:busted', () => m.fail('Enselendin. Komiser Tekin selam söylüyor.'));
+    m.on('player:wasted', () => m.fail('Yasin bu sefer kalkamadı. Annesi kapıda bekliyor.'));
+    m.on('player:busted', () => m.fail('Enselendin. Yasin\x27in hayali bir nezarethane köşesinde bekliyor.'));
     m.on('character:died', (e) => { if (e && e.character) m._npcDied(e.character); });
     game.events.emit('mission:started', { id: def.id, title: def.title, side: !!def.side });
-    (async () => { await prelude(m, def, o); await def.run(m); })().then(() => finish(my, null), (err) => finish(my, err));
+    // aborted while the intro was still running → never start the script on a dead context (it would switch police
+    // off, thin traffic … with no cleanup left to undo it)
+    const alive = () => { if (my !== runId || ctx !== m) throw new MissionAbort('abort', ''); };
+    (async () => {
+      await prelude(m, def, o);
+      alive();
+      // rolled up in the player's own car: brake, step out, then the chapter card and the talk (missionContext stepOut)
+      if (def.chapter && !o.retry && !def.side && m.stepOut) { await m.stepOut(); alive(); }
+      if (def.chapter && !o.retry && !def.side) await m.chapter(def.chapter.n, def.chapter.name, def.chapter.sub);
+      alive();
+      await def.run(m);
+    })().then(() => finish(my, null), (err) => finish(my, err));
     return true;
   }
 
@@ -125,7 +137,10 @@ export function createMissions(game) {
       const keep = m._cleanup(true);
       if (keep) kept.push(keep);
       const first = !def.side && !progress.done.includes(def.id);
-      if (first) { progress.done.push(def.id); persist(); }
+      // a replay ("Tekrar oyna") is just for fun: it must not stack relationship points or rewrite later decisions
+      if (!def.side && first) progress.flags = { ...m._flags };
+      if (first) progress.done.push(def.id);
+      if (!def.side) persist();
       const reward = def.side ? num(def.reward) : first ? num(def.reward) : 0;
       if (reward > 0) safe(() => game.player.addMoney(reward));
       refresh();
@@ -179,12 +194,20 @@ export function createMissions(game) {
     abort();
     for (const v of kept) safe(() => { if (game.player.vehicle !== v) game.vehicles.despawn(v); });
     kept.length = 0;
-    progress.done = []; lastDef = null;
+    progress.done = []; progress.flags = {}; lastDef = null;
     persist(); refresh();
   }
 
   // ------------------------------------------------------------------ hooks
+  /** Chapter-card art (storyUI m.chapter): fetch it up front so a card never opens on black while its image loads. */
+  const artCache = [];
+  function preloadArt() {
+    if (typeof Image !== 'function') return;
+    for (const n of ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch7', 'ch8', 'final']) { const im = new Image(); im.decoding = 'async'; im.src = `assets/art/${n}.jpg`; artCache.push(im); }
+  }
+
   function init() {
+    preloadArt();
     load();
     const ev = game.events;
     offs = [
@@ -200,7 +223,8 @@ export function createMissions(game) {
     const p = game.player;
     if (!p || !p.position || p.isStub === true) return;
     // open mission starts
-    if (starts.length && game.mode === 'play' && !pendingFail) {
+    // (never from inside an interior room: rooms float INTERIOR_Y above the street, right over the door's xz)
+    if (starts.length && game.mode === 'play' && !pendingFail && !(num(p.position.y) > HIGH_Y)) {
       let near = false, hit = null;
       for (const s of starts) {
         const d = Math.hypot(p.position.x - s.x, p.position.z - s.z);
@@ -237,7 +261,8 @@ export function createMissions(game) {
     skip() { const u = ui(); if (u && u.dialogue) u.dialogue.clear(); if (ctx) for (const k of ctx._pending()) if (k === 'cutscene') { ctx._solve(); break; } },
     pending() { return ctx ? ctx._pending() : []; },
     timeLeft(sec) { if (ctx) for (const t of ctx._timers) t.set(sec); },
-    setDone(ids) { progress.done = ids.filter((id) => MISSIONS.some((d) => d.id === id)); persist(); refresh(); },
+    setDone(ids, flags) { progress.done = ids.filter((id) => MISSIONS.some((d) => d.id === id)); if (flags) progress.flags = { ...flags }; persist(); refresh(); },
+    ctx() { return ctx; },          // the running mission context (tests poke it like a mission script would)
     unlockAll() { debug.setDone(MISSIONS.slice(0, -1).map((d) => d.id)); },
     state() { return { id: current ? current.id : null, pending: debug.pending(), timers: ctx ? ctx._timers.map((t) => Math.round(t.remaining)) : [], starts: starts.map((s) => s.id), pendingFail: !!pendingFail }; },
   };

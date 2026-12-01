@@ -120,7 +120,7 @@ const HEAD_SEATED = 0.92;        // head top above the seat cushion (scale 1, de
 const HEAD_CLEAR = 0.07;          // incl. ~3 cm the strong recline gives back through the neck / head counter-tilt
 const GETUP_TIME = 1.15;
 const NORMAL = 0, RAG = 1, GETUP = 2, DEAD = 3;
-const NAMES = { player: 'Deniz Karaca', riza: 'Rıza Usta', selin: 'Selin Aksoy', baron: 'Haldun "Baron" Vural', komiser: 'Aydan Tekin', cop: 'Polis', gang_a: 'Çete Üyesi', gang_b: 'Çete Üyesi', worker: 'İşçi', tourist: 'Turist', civilian: 'Yurttaş' };
+const NAMES = { player: 'Yasin', anne: 'Anne', mert: 'Mert', serhat: 'Serhat', kardes: 'Burak', volkan: 'Volkan', cemal: 'Cemal Usta', doktor: 'Doktor', mahalle: 'Genç', riza: 'Rıza Usta', selin: 'Selin Aksoy', baron: 'Haldun "Baron" Vural', komiser: 'Aydan Tekin', cop: 'Polis', gang_a: 'Çete Üyesi', gang_b: 'Çete Üyesi', worker: 'İşçi', tourist: 'Turist', civilian: 'Yurttaş' };
 
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -296,7 +296,37 @@ class Character {
     return true;
   }
 
-  setPose(name) { this._pose = name && POSES.indexOf(name) >= 0 ? name : null; }
+  setPose(name) {
+    const was = this._pose;
+    // a dead / downed body takes no pose (a late 'sit' / 'talk' from an AI or mission must not pin a corpse upright)
+    if (!this.alive || ((this._phase === RAG || this._phase === DEAD) && name === 'sit')) name = null;
+    this._pose = name && POSES.indexOf(name) >= 0 ? name : null;
+    if ((was === 'hug') !== (this._pose === 'hug')) this._setMask();      // a hug lets two bodies close in (see _setMask)
+    // seated npc (sofa, bed edge, café stool): the upright capsule would collide with the seat and be shoved off it —
+    // pin the body where it was placed until it gets up
+    const b = this.body;
+    if (b && this.kind !== 'player') {
+      if (this._pose === 'sit' && !this._pinned) {
+        this._pinned = { type: b.type, resp: b.collisionResponse };
+        b.velocity.set(0, 0, 0); b.type = CANNON.Body.KINEMATIC; b.collisionResponse = false;
+      } else if (this._pose !== 'sit' && this._pinned) {
+        b.type = this._pinned.type; b.collisionResponse = this._pinned.resp; this._pinned = null;
+        b.velocity.set(0, 0, 0); b.wakeUp && b.wakeUp();
+      }
+    }
+  }
+  /** Release a seated pin (KINEMATIC, no collision response) so the body falls / tumbles freely again. */
+  _unpin() {
+    const b = this.body || this._body, pin = this._pinned;
+    if (!pin) return;
+    this._pinned = null;
+    if (!b) return;
+    b.type = pin.type === CANNON.Body.KINEMATIC ? CANNON.Body.DYNAMIC : pin.type;
+    b.collisionResponse = pin.resp !== false;
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    b.updateMassProperties && b.updateMassProperties();
+    b.wakeUp && b.wakeUp();
+  }
   setAim(on, pitch = 0) { this._aim = !!on && !this.swimming; this._aimPitch = clamp(num(pitch), -1.3, 1.3); }
   recoil() { this.anim.recoil(1); }
   punch(kind = 0) { if (this._phase === NORMAL && this.alive) { this.anim.punch(kind); return true; } return false; }   // kind: characterStrikes.js STRIKE
@@ -357,7 +387,9 @@ class Character {
     this.alive = false;
     this.health = 0;
     this._mspeed = 0; this._aim = false;
+    this.setPose(null);                    // drop sit / talk / cower poses and a seated KINEMATIC pin
     this.sys.game.events.emit('character:died', { character: this, info: info || null });
+    if (this.alive) return;                // revived by a death listener
     if (this.vehicle) this.exitVehicle('left');
     const d = info && info.direction, type = info && info.type;
     const k = type === 'explosion' ? 6.5 : type === 'melee' ? 2.6 : type === 'bullet' ? 1.8 : 0;
@@ -378,6 +410,18 @@ class Character {
     } else if (this._phase === RAG) this._ragDur = Math.min(this._ragDur, this._ragT + 0.3);
   }
 
+  /** Seconds this body has spent more than 3 m below the terrain on dry land (0 when it is fine). Terrain only
+   *  (world.heightAt), so roads under bridges / decks never count. */
+  _underCheck(p, h) {
+    const w = this.sys.game && this.sys.game.world;
+    if (!w || typeof w.heightAt !== 'function') return 0;
+    if ((this._underScan = (this._underScan || 0) - h) > 0) return this._underT || 0;
+    this._underScan = 0.25;
+    const ty = num(w.heightAt(p.x, p.z), -1e9);
+    const wet = (typeof w.isSea === 'function' && w.isSea(p.x, p.z)) || (typeof w.isWater === 'function' && w.isWater(p.x, p.z));
+    return !wet && p.y - H0 < ty - 3 ? (this._underT || 0) + 0.25 : 0;
+  }
+
   /** Knock down: the body tumbles freely, then the character gets up again if alive. impulse in N·s. */
   ragdoll(impulse, seconds = 2.5) {
     if (this._phase === DEAD) return;
@@ -385,7 +429,8 @@ class Character {
     if (!this.body) this._addBody();
     const b = this.body;
     if (!b) { if (!this.alive) this._freezeDead(); return; }     // no physics available: collapse on the spot
-    if (this._climbT >= 0) this._endClimb(b);
+    if (this._pinned) { this._pose = null; this._unpin(); }      // seated pin: the body must be free to fall
+    if (this._climbT >= 0) this._endClimb(b, false);
     if (this.swimming) this._setSwim(false);
     if (this._phase !== RAG) {
       if (this._phase === GETUP) this._syncGroup();
@@ -417,8 +462,10 @@ class Character {
   // --------------------------------------------------------------------------------------------- vehicles
   enterVehicle(vehicle, seat = 0) {
     if (!vehicle || vehicle.isStub || !this.alive) return false;
-    if (this.vehicle) this._leaveSeat();
     seat = Math.max(0, seat | 0);
+    // a taken driver seat: refuse BEFORE giving up the current seat (else the character is left seat-less, body-less)
+    if (seat === 0 && typeof vehicle.setDriver === 'function' && vehicle.driver && vehicle.driver !== this) return false;
+    if (this.vehicle) this._leaveSeat();
     if (typeof vehicle.addOccupant === 'function') {
       if (seat === 0 && typeof vehicle.setDriver === 'function') {
         if (vehicle.driver && vehicle.driver !== this) return false;
@@ -433,7 +480,7 @@ class Character {
       if (Array.isArray(vehicle.occupants) && vehicle.occupants.indexOf(this) < 0) vehicle.occupants.push(this);
     }
     if (this._phase !== NORMAL) this._stand();
-    if (this._climbT >= 0) this._endClimb(this.body);
+    if (this._climbT >= 0) this._endClimb(this.body, false);
     if (this.swimming) this._setSwim(false);
     this._removeBody();
     this.vehicle = vehicle; this.seat = seat;
@@ -638,7 +685,7 @@ class Character {
     this.velocity.set(0, 0, 0);
     this._px = x; this._pz = z; this._peakY = y + H0; this._jumpT = 0;
     this._pvx = this._pvy = this._pvz = 0;
-    if (this._climbT >= 0) this._endClimb(this.body);
+    if (this._climbT >= 0) this._endClimb(this.body, false);
     if (this.swimming) this._setSwim(false);
     if (!this.alive && (this._phase === RAG || this._phase === DEAD)) {
       // a corpse moved by a script stays a corpse: lying (collapse finishes) at the new spot, never stood up
@@ -701,7 +748,8 @@ class Character {
     const b = this.body, phys = this.sys.physics;
     if (!b || !phys) return;
     const full = phys.masks.CHARACTER;
-    b.collisionFilterMask = this._climbT >= 0 ? 0 : this._phase === RAG || this._phase === DEAD || !this.alive ? full & ~phys.groups.VEHICLE : full;
+    b.collisionFilterMask = this._climbT >= 0 ? 0 : this._phase === RAG || this._phase === DEAD || !this.alive ? full & ~phys.groups.VEHICLE
+      : this._pose === 'hug' ? full & ~phys.groups.CHARACTER : full;      // hugging (cutscenes): no push-apart from the other body
   }
 
   _removeBody() {
@@ -787,6 +835,7 @@ class Character {
   _freezeDead() {
     this._phase = DEAD;
     this._deadT = 0;
+    if (this._pinned) { this._pose = null; this._unpin(); }
     this._removeBody();
     this.velocity.set(0, 0, 0);
     this.speed = 0;
@@ -866,6 +915,15 @@ class Character {
       this.sys.physics.setPose(b, this._px, gy + H0, this._pz, b.quaternion);
       if (this._phase !== NORMAL && this.alive) this._stand();
       return;
+    }
+    // slipped through a gap between land slabs (or spawned before the colliders streamed in) and is lying on the
+    // world-wide sea-bed plane under the visible ground: after a second down there, put it back on top
+    if (!this.swimming && (this._underT = this._underCheck(p, h)) > 1) {
+      this._underT = 0;
+      const gy = this.sys.groundAt(p.x, p.z);
+      this.sys.physics.setPose(b, p.x, gy + H0 + 0.05, p.z, b.quaternion);
+      v.set(0, 0, 0);
+      this._peakY = gy + H0;
     }
     const sys = this.sys;
     if (this._phase === RAG) { this._fixedRagdoll(h, b); return; }
@@ -1303,13 +1361,15 @@ class Character {
     if (this._climbT >= P.dur) this._endClimb(b);
   }
 
-  _endClimb(b) {
+  /** finish = false (knocked down / pulled into a car mid-climb): let go where the body is now instead of popping
+   *  it up onto the ledge. */
+  _endClimb(b, finish = true) {
     if (this._climbT < 0) return;
     this._climbT = -1;
-    if (b && this._c1.x === this._c1.x) this.sys.physics.setPose(b, this._c1.x, this._c1.y + H0, this._c1.z, b.quaternion);
+    if (finish && b && this._c1.x === this._c1.x) this.sys.physics.setPose(b, this._c1.x, this._c1.y + H0, this._c1.z, b.quaternion);
     if (this.swimming) this._setSwim(false);
-    this.onGround = true;
-    this._peakY = this._c1.y + H0;
+    this.onGround = finish;
+    if (finish) this._peakY = this._c1.y + H0;       // (an abort keeps the caller's / the climb's fall reference)
     this._cl.plat = null;
     const I = this.anim.in; I.getup = -1; I.crouch = 0; I.climb = -1; I.ledge = null;
     this._setMask();
@@ -1366,7 +1426,8 @@ class Character {
     const d2 = dx * dx + dy * dy + dz * dz;
     const hide = d2 > lodFar * lodFar;
     if (hide !== this._lodHidden) { this._lodHidden = hide; this.group.visible = this._visible && !hide; }
-    if (!this.group.visible) { this._adt = 0; this._adist = 0; this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }
+    // a hidden PLAYER (scope view, camera squeezed against a wall) keeps animating: weapon hold, bolt / reload timers
+    if (!this.group.visible && this.kind !== 'player') { this._adt = 0; this._adist = 0; this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }
     if (this.skin) {
       // realistic skin near, procedural body far (hysteresis ±10 %)
       const near = _skinOn && (this.kind === 'player' || d2 < _skinNear2 * (this._skinNear ? 1.21 : 1));
@@ -1375,16 +1436,17 @@ class Character {
     }
     if (this._phase === DEAD && this._deadT > 1.6 && this._colT < 0 && this.anim.w.rag > 0.985) return false;   // settled corpse: pose is final
     _sphere.center.set(this.position.x, this.position.y + 0.9, this.position.z); _sphere.radius = 1.5;
-    if (!_frustum.intersectsSphere(_sphere) || (_cull && d2 > 400 && _cull.isOccluded(this.group))) { if (this._adt > 0.25) { this._adt = 0.25; this._adist = 0; } return false; }
+    if (!_frustum.intersectsSphere(_sphere) || (_cull && d2 > 400 && _cull.isOccluded(this.group))) { if (this._adt > 0.25) { this._adt = 0.25; this._adist = 0; } this._prevYaw = this.yaw; this._prevFwd = fwd; return false; }   // (fresh rates: no lean twitch when it comes back into view)
     const every = (d2 < _full2 || this.kind === 'player') ? 1 : d2 < _half2 ? 2 : d2 < _freeze2 ? 4 : 16;
     if (every > 1 && (frame + this.id) % every !== 0) return false;
 
     const adt = Math.min(this._adt, 0.12);
+    const rdt = this._adt;          // rates over the real elapsed time (throttled characters skip frames)
     I.speed = this.speed;
     I.dist = seatedOrDown ? 0 : this._adist;
     I.moveRel = this.speed > 0.25 ? Math.atan2(rvx * cy - rvz * sy, fwd) : 0;
-    I.turnRate = adt > 0 ? clamp(angleDelta(this._prevYaw, this.yaw) / adt, -12, 12) : 0;
-    I.accel = adt > 0 ? clamp((fwd - this._prevFwd) / adt, -40, 40) : 0;
+    I.turnRate = rdt > 0 ? clamp(angleDelta(this._prevYaw, this.yaw) / rdt, -12, 12) : 0;
+    I.accel = rdt > 0 ? clamp((fwd - this._prevFwd) / rdt, -40, 40) : 0;
     I.onGround = this.onGround || !!v;
     I.swim = this.swimming && this._climbT < 0 && this._phase === NORMAL;
     I.climb = -1; I.ledge = null;
@@ -1405,7 +1467,9 @@ class Character {
       const vd = v.def;   // vehicleDefs riderPose: astride two-wheelers / jet ski ('ride'), else the car poses
       I.pose = vd && vd.riderPose ? vd.riderPose : this.seat === 0 ? 'drive' : 'passenger';
       I.steer = v.controls ? num(v.controls.steer) : 0;
-    } else I.pose = this._pose;
+      I.grips = null;       // the handlebar grip is vehicleRider.gripBars (vehicles.js lateUpdate), not this animator
+    } else { I.pose = this._pose; I.grips = null; }
+    I.speak = this._speaking === true;
     const lk = this._look;
     if (lk && this.alive) {
       const lx = num(lk.x) - this.position.x, lz = num(lk.z) - this.position.z;
@@ -1833,7 +1897,7 @@ export function createCharacters(game) {
       if (c.vehicle !== vehicle) continue;
       const p = _v2.copy(c.position);
       c._leaveSeat();
-      c.position.set(p.x, sys.groundAt(p.x, p.z), p.z);
+      c.position.set(p.x, sys.floorAt(p.x, p.y + 1.2, p.z, vehicle.body || null), p.z);     // bridge decks count (not the sea below)
       if (c._physics) c._addBody();
       c._syncGroup();
     }

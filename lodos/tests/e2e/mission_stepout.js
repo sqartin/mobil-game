@@ -21,7 +21,7 @@ async function carNearStart(type, dx) {
 const car = await carNearStart('sedan', 8);
 r.inCarBefore = pl.inVehicle; r.distToStart = Math.round(Math.hypot(pl.position.x - sp.x, pl.position.z - sp.z));
 assert(r.inCarBefore && r.distToStart < 45, 'seated near the start (' + r.distToStart + ' m)');
-game.missions.start('ilk_teslimat', { force: true });
+game.missions.start('sanayi', { force: true });
 let out = -1;
 for (let i = 0; i < 40; i++) { await sleep(250); if (!pl.inVehicle) { out = i * 0.25; break; } }
 r.steppedOutAfter = out;
@@ -31,7 +31,7 @@ game.missions.abort(); await sleep(1500);
 const car2 = await carNearStart('hatch', -8);
 const f = { x: Math.sin(car2.yaw || 0), z: Math.cos(car2.yaw || 0) };
 if (car2.body) { car2.body.velocity.x = f.x * 9; car2.body.velocity.z = f.z * 9; }
-game.missions.start('ilk_teslimat', { force: true });
+game.missions.start('sanayi', { force: true });
 let out2 = -1, sp2 = 0;
 for (let i = 0; i < 40; i++) { await sleep(150); if (!pl.inVehicle) { out2 = i * 0.15; sp2 = Math.abs(car2.speed || 0); break; } }
 r.movingStepOut = out2; r.carSpeedAtExit = +sp2.toFixed(2);

@@ -102,7 +102,8 @@ check(wetB === 0 && outside === 0, `no building on the beach, in the sea or outs
 check(buildings.every((b) => layout.districtAt(b.x, b.z).id === b.district && b.height > 2 && b.floors >= 1 && b.w >= 8 && b.d >= 8), 'building records sane');
 const towers = buildings.filter((b) => b.style === 'tower');
 check(towers.length >= 20 && towers.every((b) => b.height >= 40 && b.height <= 140 && b.district === 'merkez' && ['levent', 'atasehir'].includes(layout.districtAt(b.x, b.z).key)) && towers.some((b) => layout.districtAt(b.x, b.z).key === 'atasehir'), `${towers.length} towers, 40–140 m, all in Levent / Ataşehir (tallest ${Math.max(...towers.map((b) => b.height))} m)`);
-check(buildings.filter((b) => b.district === 'eski_carsi').every((b) => b.floors >= 2 && b.floors <= 4), 'old town is 2–4 storeys');
+{ const hp = layout.poi('safehouse'), homeSt = (b) => !!hp && Math.hypot(b.x - hp.x, b.z - hp.z) < 190;   // layoutCity infillHome: Yasin's street gets 3–6 floor blocks
+  check(buildings.filter((b) => b.district === 'eski_carsi').every((b) => b.floors >= 2 && b.floors <= (homeSt(b) ? 6 : 4)), 'old town is 2–4 storeys (Yasin street: up to 6)'); }
 let lmHits = 0; for (const l of layout.landmarks) for (const b of buildings) { const [ux, uz] = axis(b); if (circleObbOverlap(l.x, l.z, l.radius, b.x, b.z, ux, uz, b.w / 2, b.d / 2)) lmHits++; }
 check(lmHits === 0, `no building inside a landmark footprint (${lmHits})`);
 

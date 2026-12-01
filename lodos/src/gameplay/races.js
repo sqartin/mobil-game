@@ -22,14 +22,15 @@ import { isLowEnd } from '../core/config.js';
 
 const SLOT = 'races';
 const START_R = 8, FLAG_R = 6;
-const TXT_JOIN = 'Yarışa katıl', TXT_BUSY = 'Önce görevi bitir', TXT_BUSY_LONG = 'Görev sürerken yarışa katılamazsın. Önce görevi bitir ya da iptal et.';
+const TXT_JOIN = 'Yarışa katıl', TXT_BUSY = 'Önce görevi bitir · iptal için 2 kez bas', TXT_BUSY_LONG = 'Bir görev sürüyor. Önce görevi bitir ya da 5 sn içinde tekrar bas: görev iptal olur ve yarış başlar.';
 export const RACE_DEFS = [
   { id: 'kadikoy_gece', title: 'Kadıköy Gece Turu', kind: 'car', vehicle: 'sport', loop: true, laps: 2, prize: 2500,
     route: [[600, 306], [1004, 302], [891, 729], [600, 700]], rivals: ['muscle', 'sport', 'sedan', 'super'], skill: [0.62, 0.72] },
   { id: 'avrupa_sprint', title: 'Avrupa Yakası Sprinti', kind: 'car', vehicle: 'muscle', loop: false, laps: 1, prize: 1500,
     route: [[-249, -113], [-600, -216], [-884, -700]], rivals: ['sedan', 'muscle', 'hatch', 'sport'], skill: [0.58, 0.7] },
   { id: 'uskudar_moto', title: 'Üsküdar Motor Kupası', kind: 'bike', vehicle: 'kartal', loop: true, laps: 2, prize: 2000,
-    route: [[461, -70], [700, -300], [800, -60], [600, 100]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.6, 0.72] },
+    // (starts at the far corner of the loop: the grid used to stand 9 m from Yasin's front door, where the story begins)
+    route: [[700, -300], [800, -60], [600, 100], [461, -70]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.6, 0.72] },
   { id: 'sahil_moto', title: 'Sahil Yolu Motor Sprinti', kind: 'bike', vehicle: 'kartal', loop: false, laps: 1, prize: 1400,
     route: [[437, 615], [1003, -733]], rivals: ['kartal', 'kartal', 'kartal', 'kartal'], skill: [0.58, 0.7] },
   { id: 'bogaz_surat', title: 'Boğaz Sürat Kupası', kind: 'boat', vehicle: 'lodos23', loop: true, laps: 2, prize: 2200,
@@ -132,7 +133,7 @@ export function createRaces(game) {
     for (const r of list) {
       const c = safe(() => course(r.id));
       if (!c) continue;
-      r.start = c.trigger; r.flag = { x: c.flag.x, z: c.flag.z };
+      r.start = c.trigger; r.flag = { x: c.flag.x, z: c.flag.z };   // the roadside flag (FLAG_R) as well as the lane trigger
       if (flags) flags.add(c.flag.x, c.flag.z, c.flag.yaw + Math.PI / 2, r.kind === 'boat' ? Math.max(0, groundY(game, c.flag.x, c.flag.z)) : undefined);
       if (u && u.blips) { const b = u.blips.add({ target: { x: c.trigger.x, z: c.trigger.z }, type: 'mission', label: 'Yarış: ' + r.title, tag: 'race-start' }); if (b) { b.badge = 'race'; blips.push(b); } }
     }
@@ -225,12 +226,14 @@ export function createRaces(game) {
       ev.on('flow:continued', load),
     ];
   }
-  let tick = 0;
+  let tick = 0, abortAsk = null;
   function update(dt) {
     if (!placed) { tick -= dt; if (tick <= 0) { tick = 2; safe(place); } }
     const p = game.player, eu = eui();
     if (!eu || !p || !p.position) return;
     near = null;
+    // a running story mission does not hide the plate (it says why); a second press within 5 s drops the mission and
+    // enters the race (the double-press abort from the other branch)
     const busy = (real(game.missions) && game.missions.active) || (real(game.stadium) && game.stadium.active);
     if (!current && game.mode === 'play' && !(real(game.stadium) && game.stadium.active) && p.alive !== false) {
       const px = p.position.x, pz = p.position.z;
@@ -248,7 +251,12 @@ export function createRaces(game) {
       const r = near, kindTxt = r.kind === 'boat' ? 'Tekne' : r.kind === 'bike' ? 'Motor' : 'Araba';
       eu.claim('races', { text: TXT_JOIN, sub: busy ? `${r.title} · ${TXT_BUSY}` : `${r.title} · ${kindTxt} · ödül ${lira(r.prize)}${r.best ? ' · rekor ' + fmtTime(r.best) : ''}`, icon: 'flag', prio: 3, onPress: () => {
         const u = U();
-        if (real(game.missions) && game.missions.active) { if (u) u.notify(TXT_BUSY_LONG, { seconds: 3.5 }); return; }
+        if (real(game.missions) && game.missions.active) {
+          const now = Date.now() / 1000;
+          if (!(abortAsk && abortAsk.id === r.id && now - abortAsk.t < 5)) { abortAsk = { id: r.id, t: now }; if (u) u.notify(TXT_BUSY_LONG, { seconds: 3.5 }); return; }
+          abortAsk = null;
+          safe(() => game.missions.abort());
+        }
         if (real(game.wanted) && num(game.wanted.level) > 0) { if (u) u.notify('Peşinde polis varken yarış olmaz. Önce polisi atlat.', { seconds: 3 }); return; }
         // optional self-bet card first (gameplay/streetRaces.js offerBet: none / 500 … 5.000 ₺ on yourself)
         const bet = real(game.streetRaces) && typeof game.streetRaces.offerBet === 'function' ? game.streetRaces : null;

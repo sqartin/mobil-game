@@ -41,7 +41,7 @@ export const PARTNERS = Object.freeze([
       meet: ['Bu kadar dikkatli bakan biri bu kafeye pek uğramaz.', 'Ben Aylin. Martı çizmeye çalışıyordum, sen hepsini kaçırdın.'],
       ask: ['Bir kahveye ne dersin? Boğaz\'a bakan bir yer biliyorum.', 'Arabayla sahil yolundan yavaş yavaş gitsek mi?', 'Bu akşam bir yerde oturup sohbet edelim mi?'],
       yes: ['Tamam, ama yavaş sür. Manzarayı kaçırmak istemem.'], no: ['Bugün çok yorgunum, başka zaman.'],
-      home: ['Bugün çok güzeldi. Kendine iyi bak, Deniz.'], bored: 'Aylin beklemekten sıkıldı ve kafeye döndü.', scared: 'Aylin korktu: "Bu kadar polis nedir Deniz?"',
+      home: ['Bugün çok güzeldi. Kendine iyi bak, Yasin.'], bored: 'Aylin beklemekten sıkıldı ve kafeye döndü.', scared: 'Aylin korktu: "Bu kadar polis nedir Yasin?"',
     },
   },
   {
@@ -56,7 +56,7 @@ export const PARTNERS = Object.freeze([
       meet: ['Yaralı mısın, yoksa sadece kafein mi arıyorsun?', 'Elif. Nöbet bitti, beş dakikam var. Kullan bakalım.'],
       ask: ['Nöbetten çıktım, kurt gibi açım. Bir lokanta bul.', 'Bir kahve, sonra yine hastane. Gelir misin?'],
       yes: ['Anlaştık. Ama hız sınırına dikkat, trafik kazası dikmekten bıktım.'], no: ['Ameliyata çağırdılar, sonra konuşuruz.'],
-      home: ['Teşekkürler Deniz. Uzun zamandır böyle gülmemiştim.'], bored: 'Elif nöbete çağrıldı, hastaneye döndü.', scared: 'Elif: "Silah sesi duydum, ben gidiyorum!"',
+      home: ['Teşekkürler Yasin. Uzun zamandır böyle gülmemiştim.'], bored: 'Elif nöbete çağrıldı, hastaneye döndü.', scared: 'Elif: "Silah sesi duydum, ben gidiyorum!"',
     },
   },
   {
@@ -71,7 +71,7 @@ export const PARTNERS = Object.freeze([
       meet: ['Bu kitabı ben gördüm, avukatım, dikkat et.', 'Zeynep Kaya. Kartımı al, bir gün lazım olur.'],
       ask: ['Bu akşam dans etmek istiyorum, beni kulübe götür.', 'Davayı kazandım! Kutlama yemeği senden.'],
       yes: ['Harika. Arabayı sen sür, ben müzik seçerim.'], no: ['Yarın duruşma var, dosyalara gömüldüm.'],
-      home: ['İyi gece Deniz. Başın belaya girerse beni ara.'], bored: 'Zeynep beklemeyi sevmez. Taksiye binip gitti.', scared: 'Zeynep: "Bunu mahkemede savunamam Deniz!"',
+      home: ['İyi gece Yasin. Başın belaya girerse beni ara.'], bored: 'Zeynep beklemeyi sevmez. Taksiye binip gitti.', scared: 'Zeynep: "Bunu mahkemede savunamam Yasin!"',
     },
   },
   {

@@ -33,9 +33,12 @@ import { WEAPONS } from '../gameplay/combatWeapons.js';
 import { setOutfit, resolveLook } from '../entities/characterModel.js';
 
 export const INTERIOR_LAYER = 6, INTERIOR_Y = 600;
+// street spot this far out from the door (on the pavement, short of the kerb where cars park)
+const EXIT_OUT = 2.3;
 export const CLOSED_TIME = 90;
 const FADE_OUT = 0.35, FADE_IN = 0.55;
 const real = (s) => !!s && s.isStub !== true;
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const NOTE_CSS = `.int-note{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
 background:radial-gradient(circle at 50% 45%,rgba(28,30,36,.92),rgba(10,11,14,.96));border-radius:inherit;color:#f4efe2;
@@ -98,10 +101,12 @@ export function createInteriors(game, hooks = {}) {
     group.position.set(ax, ay, az);
     if (d.body) group.add(new THREE.Mesh(d.body, bodyMat));
     if (d.glow) group.add(new THREE.Mesh(d.glow, glowMat));
-    const hemi = new THREE.HemisphereLight(0xfff4e6, 0x8a7a66, lowEnd ? 3.4 : 3.0);
+    // a home at night is lamp-lit: dimmer, warmer fill (it was lit like a shop at noon at 1 a.m.); shops stay bright
+    const isHome = /^home/.test(kind), night = isHome ? clamp01(num(game.sky && game.sky.nightFactor, 0)) : 0;
+    const hemi = new THREE.HemisphereLight(night > 0.5 ? 0xffd9b0 : 0xfff4e6, 0x8a7a66, (lowEnd ? 3.4 : 3.0) * (1 - 0.5 * night));
     group.add(hemi);
     for (const l of spec.lights) {
-      const pl = new THREE.PointLight(l.color, 26 * num(l.intensity, 1), num(l.distance, 20), 0.9);
+      const pl = new THREE.PointLight(l.color, 26 * num(l.intensity, 1) * (1 - 0.25 * night), num(l.distance, 20), 0.9);
       pl.position.set(l.x, l.y, l.z);
       group.add(pl);
     }
@@ -122,7 +127,7 @@ export function createInteriors(game, hooks = {}) {
         if (typeof assets.hasModel === 'function' && !assets.hasModel(mdl.id)) continue;
         Promise.resolve(safe(() => assets.model(mdl.id))).then((g) => {
           if (!g || cur !== room) return;
-          g.position.set(mdl.x, 0, mdl.z); g.rotation.y = num(mdl.yaw);
+          g.position.set(mdl.x, num(mdl.y), mdl.z); g.rotation.y = num(mdl.yaw); if (mdl.scale) g.scale.setScalar(mdl.scale);
           setLayer(g, true);
           group.add(g); room.models++;
         }).catch(() => {});
@@ -261,9 +266,9 @@ export function createInteriors(game, hooks = {}) {
     const d = zone && zone.door, lt = leaveTarget, lid = leaveId;
     leaveTarget = null; leaveId = null;
     if (p && lt) safe(() => p.teleport(lt.x, num(lt.y), lt.z, num(lt.yaw)));
-    else if (p && d) safe(() => p.teleport(d.x + d.nx * 2.3, d.y, d.z + d.nz * 2.3, d.yaw));
+    else if (p && d) placeOutside(p, d);
     else if (p && zone) safe(() => p.teleport(zone.x, undefined, zone.z, zone.yaw));
-    safe(() => game.cameraRig.snap(true));
+    if (!(p && d && !lt)) safe(() => game.cameraRig.snap(true));
     if (zone) zone.armed = false;
     const u = ui(); if (u) safe(() => u.fade(0, FADE_IN));
     if (p) p.frozen = false;
@@ -271,12 +276,40 @@ export function createInteriors(game, hooks = {}) {
     stats.exits++;
     game.events.emit('interior:exit', { zone, kind: zone && zone.shop, link: lid });
   }
+  /** The pavement spot outside a door: EXIT_OUT along its normal, slid along the facade (±1.8 m, ±3.6 m) when a car
+   *  stands there — teleporting into a parked car launched the player onto the roof. */
+  function outsideSpot(d) {
+    const nx = num(d.nx), nz = num(d.nz), tx = -nz, tz = nx;
+    const vs = game.vehicles, list = vs && Array.isArray(vs.list) ? vs.list : [];
+    for (const k of [0, 1.8, -1.8, 3.6, -3.6]) {
+      const x = d.x + nx * EXIT_OUT + tx * k, z = d.z + nz * EXIT_OUT + tz * k;
+      let busy = false;
+      for (const v of list) if (v && v.alive !== false && v.position && Math.hypot(v.position.x - x, v.position.z - z) < 2.6) { busy = true; break; }
+      if (!busy) return { x, z };
+    }
+    return { x: d.x + nx * EXIT_OUT, z: d.z + nz * EXIT_OUT };
+  }
+  /** Put the player outside the door, facing the street, with the camera looking along the pavement: straight behind
+   *  him it would sit inside the facade 2 m back (the boom collapsed onto his head and hid him). */
+  function placeOutside(p, d) {
+    const o = outsideSpot(d), yaw = num(d.yaw);
+    safe(() => p.teleport(o.x, d.y, o.z, yaw));
+    const rig = game.cameraRig;
+    safe(() => { rig.snap(true); if (rig.mode === undefined || rig.mode === 'character') { rig.yaw = yaw + 1.35; rig.snap(false); } });
+  }
   /** Instant cleanup without moving the player (death, arrest, new game, menu, teleported away). */
   function reset() {
     const was = phase !== 'street';
     const zone = cur ? cur.zone : pending;
     pending = null; pendingAt = null; leaveTarget = null; leaveId = null;
     if (hooks.isShopOpen && hooks.isShopOpen() && cur) safe(() => hooks.closeShop(true));
+    // the room's floor is about to vanish: a player still standing in it (death, mission start from the pause menu …)
+    // is put on the street outside the door instead of dropping 600 m. Callers that teleport anyway override this.
+    const p = P(), d = zone && zone.door;
+    if (was && p && p.position && num(p.position.y) > INTERIOR_Y * 0.5) {
+      if (d) placeOutside(p, d);
+      else if (zone) { safe(() => p.teleport(zone.x, undefined, zone.z, num(zone.yaw))); safe(() => game.cameraRig.snap(true)); }
+    }
     disposeRoom();
     viewInterior(false);
     minimapNote(false);
@@ -414,7 +447,15 @@ export function createInteriors(game, hooks = {}) {
     get kind() { return cur ? cur.kind : null; },
     get staff() { return cur ? cur.staff : null; },
     get people() { return cur ? cur.people : []; },
-    get anchor() { return cur ? { x: cur.ax, y: cur.ay, z: cur.az } : null; },
+    get anchor() { return cur ? (cur.anchorObj || (cur.anchorObj = { x: cur.ax, y: cur.ay, z: cur.az })) : null; },   // one object per room (read every frame)
+    /** Street spot outside the open room's door (where leave() would put the player), null on the street. */
+    get exitSpot() {
+      const zone = cur ? cur.zone : pending;
+      if (phase === 'street' || !zone) return null;
+      const d = zone.door;
+      if (d) { const o = outsideSpot(d); return { x: o.x, y: num(d.y), z: o.z, yaw: num(d.yaw) }; }
+      return { x: zone.x, y: undefined, z: zone.z, yaw: num(zone.yaw) };
+    },
     get spec() { return cur ? cur.spec : null; },
     get scared() { return !!(cur && cur.scared); },
     get shopfronts() { return shopfronts; },

@@ -100,6 +100,7 @@ function vvMaterial(physics) {
 const num = (v) => (typeof v === 'number' && v === v ? v : 0);
 
 
+
 export class VehicleSim {
   constructor(physics, rays, def, handling, entity) {
     this.entity = entity || null;
@@ -536,7 +537,7 @@ export class VehicleSim {
       const surf = SURFACES[this.surface[i]];
       const grip = surf.grip + (1 - surf.grip) * H.offroad * 0.5;
       const mu = T.muLat * grip * (1 - 0.25 * wet * surf.wet) * (rear ? T.rearGrip : frontK) * clamp(1 - T.loadSens * (Fn / F0 - 1), 0.78, 1.1) * skillGrip;
-      const FmaxY = mu * Fn, FmaxX = FmaxY * T.longRatio;
+      const FmaxY = mu * Fn, FmaxX = FmaxY * T.longRatio * (brk > 0.05 ? T.brakeGrip || 1 : 1);   // brakeGrip: firmer stops
       const vl = vlong[i], vs = vlat[i];
       const hx = WF[i3], hy = WF[i3 + 1], hz = WF[i3 + 2], sxw = WS[i3], syw = WS[i3 + 1], szw = WS[i3 + 2];
       let fxN = 0, fyN = 0, rho = 0, FyT = 0, FxT = 0, over = 0, locked = false;

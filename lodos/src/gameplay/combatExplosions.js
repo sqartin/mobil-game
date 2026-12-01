@@ -86,6 +86,16 @@ export function createExplosions(game, ctx) {
     feedback(pos, radius);
     const physics = game.physics;
     if (!physics || physics.isStub) return;
+    // far peds have no physics body (ai/peds.js PHYS_R): give the ones inside the blast one, so they are hurt / thrown
+    const chars = game.characters;
+    if (chars && !chars.isStub && Array.isArray(chars.list)) {
+      const r2 = radius * radius;
+      for (const c of chars.list) {
+        if (!c || c.body || c.alive === false || c.vehicle || !c.position || typeof c._addBody !== 'function') continue;
+        const dx = c.position.x - pos.x, dy = c.position.y + 1 - pos.y, dz = c.position.z - pos.z;
+        if (dx * dx + dy * dy + dz * dz < r2) { try { c._addBody(); } catch (err) { /* no physics */ } }
+      }
+    }
     const found = physics.queryRadius(pos, radius, GROUPS.CHARACTER | GROUPS.VEHICLE | GROUPS.PROP);
     // copy: takeDamage callbacks may run their own queries (the returned array is shared)
     let n = 0;

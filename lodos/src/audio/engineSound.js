@@ -54,6 +54,21 @@ export const ENGINE_PROFILES = {
   van: P({ id: 'van', idle: 800, red: 4600, half: 0.5, rough: 0.2, tiltLoad: 1.0, tiltCoast: 1.5, drive: 2.4, cut: [500, 3800], formants: [[190, 2, 5], [1100, 2, 5]], vol: 0.95, jitter: 12, turbo: 0.15, top: { band: [2300, 3400], q: 1.3, idle: 0.5, load: 0.22, depth: 1, wave: 'sawtooth' } }),
   truck: P({ id: 'truck', cyl: 6, idle: 600, red: 3000, half: 0.6, rough: 0.24, sub: 0.9, tiltLoad: 0.95, tiltCoast: 1.4, drive: 3, cut: [460, 3400], formants: [[120, 2.2, 8], [820, 1.8, 5]], vol: 1.2, jitter: 13, turbo: 0.4, shift: 0.16, exhaust: { band: [130, 520], idle: 0.3, load: 0.6, depth: 0.9 }, top: { band: [1900, 3000], q: 1.3, idle: 0.55, load: 0.25, depth: 1, wave: 'sawtooth' } }),
 };
+// Deeper car voices (player feedback: 'motor seslerini kalınlaştır'): every car profile is pitched down, its
+// formants / exhaust band / low-pass moved lower, more sub-order and half-order body, less top-end rasp.
+// Two-wheelers, boats and the electric GT keep their own character.
+for (const id of ['hatch', 'sedan', 'police', 'sport', 'muscle', 'super', 'akbaba_rs', 'akbaba_turbo', 'suv', 'pickup', 'van', 'truck']) {
+  const p = ENGINE_PROFILES[id];
+  p.pitch = 0.8;
+  p.formants = p.formants.map(([f, q, g]) => [f * 0.7, q, g + 1.5]);
+  p.cut = [p.cut[0] * 0.78, p.cut[1] * 0.75];
+  p.sub = Math.min(1, p.sub + 0.3);
+  p.half = Math.min(1, p.half + 0.12);
+  p.tiltLoad += 0.15; p.tiltCoast += 0.1;
+  p.exhaust = { ...p.exhaust, band: [p.exhaust.band[0] * 0.78, p.exhaust.band[1] * 0.8], load: Math.min(1, p.exhaust.load + 0.1) };
+  p.top = { ...p.top, load: p.top.load * 0.55, idle: p.top.idle * 0.6 };
+  p.vol *= 1.08;
+}
 const BY_BODY = { bike: 'kartal', scooter: 'serce', jetski: 'yunus', speedboat: 'lodos23', skiff: 'cektiri', hatch: 'hatch', sedan: 'sedan', coupe: 'sport', muscle: 'muscle', super: 'super', rearcoupe: 'akbaba_rs', reargt: 'akbaba_turbo', suv: 'suv', pickup: 'pickup', van: 'van', truck: 'truck' };
 /** Vehicle def (entities/vehicleDefs.js) → engine profile. Unknown defs sound like the sedan. */
 export function profileFor(def) {
@@ -93,7 +108,7 @@ function engineWave(ctx, prof, load) {
 /** rpm 0..1 (idle ≈ 0.12) → cycle frequency in Hz. */
 function cycleHz(prof, rpm) {
   const rn = clamp((rpm - 0.12) / 0.88, -0.12, 1.06);
-  return (prof.idle + (prof.red - prof.idle) * rn) / 120;
+  return (prof.idle + (prof.red - prof.idle) * rn) / 120 * (prof.pitch || 1);
 }
 
 // ------------------------------------------------------------------------------------------ player voice

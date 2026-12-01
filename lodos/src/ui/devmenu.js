@@ -390,7 +390,10 @@ export function createDevMenu(game) {
     if (!button) return;
     const ctx = real(game.input) ? game.input.context : 'foot';
     const play = game.mode === 'play' && !game.paused && ctx !== 'cutscene';
-    button.classList.toggle('vis', buttonWanted && play && !isOpen);
+    // players never see the DEV button unless they switch "Geliştirici araçları" on (Ayarlar); F1 / ` still work
+    const allowed = !!(game.settings && game.settings.devTools === true);
+    button.classList.toggle('vis', buttonWanted && allowed && play && !isOpen);
+    if (game.uiRoot) game.uiRoot.classList.toggle('has-dev', allowed);
     tag.classList.toggle('vis', play && !isOpen && anyActive());
   }
 
@@ -424,6 +427,7 @@ export function createDevMenu(game) {
       const ev = game.events;
       offs.push(ev.on('game:mode', (m) => { if (isOpen && m && m.mode !== 'play') api.close(); refreshBadge(); }));
       offs.push(ev.on('game:paused', (p) => { if (isOpen && p && p.paused) api.close(); refreshBadge(); }));
+      offs.push(ev.on('settings:changed', (e) => { if (e && e.key === 'devTools') refreshBadge(); }));
       offs.push(ev.on('input:context', refreshBadge));
       offs.push(ev.on('app:back', () => { if (isOpen) api.close(); }));
       offs.push(ev.on('mission:passed', () => { if (finishing) { finishing = false; try { game.missions.debug.autopilot(false); } catch (err) { /* */ } } }));

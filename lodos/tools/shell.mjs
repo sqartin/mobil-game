@@ -5,7 +5,7 @@
 //      #boot-label, #boot-pct). ui/overlays.js drives the progress and fades #boot-screen out (class "done").
 import { LOGO_SVG, STUDIO_SVG, KEYART_SVG, STUDIO_NAME } from '../src/ui/brand.js';
 
-export const TITLE = 'LODOS — İstanbul';
+export const TITLE = 'LODOS — Son Bir Şans';
 export const FONT_LINK = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">';
 
 // Layout: one fixed full-bleed stage (canvas) with a DOM overlay; every edge control adds safe-area insets itself.
@@ -34,9 +34,15 @@ body {
 #boot-main { position: absolute; inset: 0; animation: boot-in .9s ease 2.3s both; }
 #boot-art { position: absolute; inset: 0; animation: boot-push 24s linear both; transform-origin: 66% 72%; }
 #boot-art svg { width: 100%; height: 100%; display: block; }
+/* in-game key art (assets/art/loading.jpg, a Higgsfield-polished game screenshot) over the SVG fallback: slow drift + light sweep */
+#boot-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: boot-drift 26s ease-in-out infinite alternate; }
+#boot-rays { position: absolute; inset: -20%; background: linear-gradient(115deg, transparent 35%, rgba(255, 196, 120, .16) 48%, transparent 60%); mix-blend-mode: screen; animation: boot-sweep 9s ease-in-out infinite; pointer-events: none; }
+#boot-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,10,14,.35) 0%, transparent 30%, transparent 55%, rgba(8,10,14,.85) 100%); }
 #boot-logo { position: absolute; left: var(--bx); top: max(6vh, env(safe-area-inset-top, 0px)); width: clamp(200px, 32vw, 460px); color: var(--boot-text);
 }
 #boot-logo svg { width: 100%; height: auto; display: block; }
+#boot-tagline { margin-top: .7em; padding-top: .6em; border-top: 1px solid rgba(236,229,216,.18); font: 600 clamp(12px, 1.9vmin, 17px)/1 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  letter-spacing: .42em; text-transform: uppercase; color: #e2a640; }
 #boot-foot { position: absolute; left: var(--bx); right: var(--bxr); bottom: max(5vh, calc(env(safe-area-inset-bottom, 0px) + 14px)); }
 #boot-tip { margin: 0 0 18px; max-width: 34em; font-size: clamp(13px, 2.2vmin, 16px); line-height: 1.45; color: var(--boot-text); text-shadow: 0 1px 3px rgba(0, 0, 0, .8); min-height: 2.9em;
   padding-left: 14px; border-left: 2px solid var(--accent); transition: opacity .4s ease; }
@@ -50,13 +56,15 @@ body {
 @keyframes boot-studio { 0% { opacity: 0; transform: scale(.985); } 18% { opacity: 1; transform: none; } 78% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @keyframes boot-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes boot-push { from { transform: scale(1.07); } to { transform: scale(1); } }
+@keyframes boot-drift { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.12) translate(-2.5%, 1.5%); } }
+@keyframes boot-sweep { 0% { transform: translateX(-60%); opacity: 0; } 30% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateX(60%); opacity: 0; } }
 @media (orientation: portrait) {
   #boot-logo { left: 0; right: 0; margin: 0 auto; width: min(72vw, 420px); top: max(9vh, env(safe-area-inset-top, 0px)); }
   #boot-art svg { transform: scale(1.35); transform-origin: 62% 74%; }
 }
 @media (prefers-reduced-motion: reduce) {
   #boot-studio { display: none; }
-  #boot-main, #boot-art { animation: none; }
+  #boot-main, #boot-art, #boot-photo, #boot-rays { animation: none; }
   #boot-screen, #boot-fill, #boot-tip { transition: none; }
 }
 `;
@@ -67,8 +75,8 @@ export const SHELL_BODY = `
   <div id="ui-root"></div>
   <div id="boot-screen" role="status" aria-live="polite">
     <div id="boot-main">
-      <div id="boot-art">${KEYART_SVG}</div>
-      <div id="boot-logo">${LOGO_SVG}</div>
+      <div id="boot-art">${KEYART_SVG}<img id="boot-photo" src="assets/art/loading.jpg" alt="" decoding="async" onerror="this.remove()"><i id="boot-rays"></i></div>
+      <div id="boot-logo">${LOGO_SVG}<div id="boot-tagline">Son Bir Şans</div></div>
       <div id="boot-foot">
         <p id="boot-tip">Lodos estiğinde Boğaz kabarır, yollar ıslanır. Virajlara yavaş gir, el freniyle çık.</p>
         <div id="boot-row"><span id="boot-label">Şehir kuruluyor</span><span id="boot-pct">0%</span></div>

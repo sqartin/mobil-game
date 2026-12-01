@@ -28,6 +28,9 @@ export const TYRE_A = 0.6;
 export const TYRE_B = 1.4;
 export const TYRE_FALL = 0.5;
 
+/** Global handling tightening (see buildHandling). */
+const GRIP_BOOST = 1.18, SLIDE_KEEP = 0.07, BRAKE_BOOST = 1.35;
+
 /** World surfaces (ARCHITECTURE "world.surfaceAt"). drag multiplies rolling resistance; wet = share of the wet-road grip loss. */
 export const SURFACES = Object.freeze([
   Object.freeze({ name: 'asphalt', grip: 1.0, drag: 1, loose: false, wet: 1 }),
@@ -246,6 +249,11 @@ function buildHandling(def) {
     }
   }
   handlingSolveLog[solveKey] = [power, drag];
+  // arcade tightening (player feedback: brakes too soft, every vehicle slides too much): applied after the power
+  // solve so the solved table keys stay valid. More lateral grip, more grip kept in a slide, stronger yaw assists.
+  tyre.muLat *= GRIP_BOOST;
+  tyre.slide = Math.min(0.96, tyre.slide + SLIDE_KEEP);
+  tyre.brakeGrip = 1.35;                                     // extra longitudinal grip while the brake pedal is down
   const drive = {
     type: def.drive,
     share: def.drive === 'fwd' ? [0.5, 0.5, 0, 0] : def.drive === 'rwd' ? [0, 0, 0.5, 0.5]
@@ -256,20 +264,22 @@ function buildHandling(def) {
   };
 
   // --- brakes / aero / steering / assists ---------------------------------------------------------------
-  const brake = { force: m * Math.min(1.35 * muLat * tyre.longRatio * g, c.decel), bias: c.bias };
+  const brake = { force: m * Math.min(1.6 * tyre.muLat * tyre.longRatio * g, c.decel * BRAKE_BOOST), bias: c.bias };
   const aero = { drag, down: c.down * m * g / (70 * 70) };
   // cars (wave 3 turning pass, player-driven only — vehiclePhysics): +3° lock, a quicker rack (touch / keyboard steer reaches full lock sooner) and a boost of
   // the speed-sensitive lock at town speeds (quick / boost fade out between 12 and 28 m/s: the motorway feel is unchanged)
   const steer = {
     lock: c.lock * DEG, lockPlus: car ? (Math.min(c.lock + 3, 42) - c.lock) * DEG : 0, rateIn: c.steerIn, rateOut: c.steerOut, angRate: 4.5, angPlus: car ? 0.2 : 0,
     quick: car ? 0.35 : 0,                                   // rack rate × (1 + quick) below 12 m/s → × 1 above 28 m/s
-    aRef: muLat * g * 1.05,                                  // lateral acceleration the speed-sensitive lock aims for
-    boost: car ? 0.3 : 0,                                    // aRef × (1 + boost) below 12 m/s → × 1 above 28 m/s
+    aRef: tyre.muLat * g * 1.05,                             // lateral acceleration the speed-sensitive lock aims for (incl. GRIP_BOOST)
+    // aRef × (1 + boost) below 12 m/s → × 1 above 28 m/s. 0.1 (was 0.3 before the merge): aRef already carries
+    // GRIP_BOOST (×1.18), so the town-speed lock target stays where the wave 3 turning pass tuned it (1.18 × 1.1 ≈ 1.3)
+    boost: car ? 0.1 : 0,
     allow: c.allow * c.peak * DEG,
     counter: c.counter, counterDead: 3.5 * DEG, counterMax: 26 * DEG,
   };
   const assist = {
-    yawDamp: c.yawDamp, spinGuard: c.spinGuard, guardAt: c.guardAt, hiStab: c.hiStab,
+    yawDamp: c.yawDamp * 1.5, spinGuard: c.spinGuard * 1.3, guardAt: c.guardAt * 0.8, hiStab: c.hiStab * 1.2,
     rollC: c.rollC, pitchC: c.pitchC, air: c.air, hbTurn: c.hbTurn,
   };
 

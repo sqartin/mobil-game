@@ -1,5 +1,5 @@
 // Global constants. Keep this file dependency-free.
-export const VERSION = '2.18.0';
+export const VERSION = '2.18.1';
 export const GAME_TITLE = 'LODOS İstanbul';
 export const SAVE_KEY = 'lodos.save.v1';
 export const SETTINGS_KEY = 'lodos.settings.v1';
@@ -51,7 +51,7 @@ export const QUALITY = Object.freeze({
     shadows: false, shadowMapSize: 0, shadowDistance: 0,
     postfx: false, bloom: false, fxaa: false,
     drawDistance: 240, detailDistance: 60,
-    trafficMax: 4, parkedMax: 3, pedsMax: 4, particlesMax: 180, skidMax: 60, decalsMax: 12,
+    trafficMax: 4, parkedMax: 4, pedsMax: 5, particlesMax: 180, skidMax: 60, decalsMax: 12,
     dynamicLights: 0, envMapSize: 32, envMapUpdate: false,
     cloudLayers: 1, oceanDetail: 0, rainDrops: 220, vegetation: 0.3, propDensity: 0.3, windowLights: true,
     godRays: false, ssao: false, lensFx: false,
@@ -60,11 +60,11 @@ export const QUALITY = Object.freeze({
     audio: { tier: 'low' },
   },
   low: {
-    name: 'low', lowEnd: true, lambert: false, pixelRatioMax: 1.0, renderScale: 0.75, maxPixels: 900000, antialias: false,
+    name: 'low', lowEnd: true, lambert: false, pixelRatioMax: 1.5, renderScale: 0.8, maxPixels: 900000, antialias: false,
     shadows: false, shadowMapSize: 0, shadowDistance: 0,
     postfx: false, bloom: false, fxaa: false,
     drawDistance: 300, detailDistance: 80,
-    trafficMax: 6, parkedMax: 5, pedsMax: 6, particlesMax: 300, skidMax: 100, decalsMax: 20,
+    trafficMax: 8, parkedMax: 6, pedsMax: 9, particlesMax: 300, skidMax: 100, decalsMax: 20,
     dynamicLights: 1, envMapSize: 64, envMapUpdate: false,
     cloudLayers: 1, oceanDetail: 0, rainDrops: 350, vegetation: 0.5, propDensity: 0.5, windowLights: true,
     godRays: false, ssao: false, lensFx: false,
@@ -77,7 +77,7 @@ export const QUALITY = Object.freeze({
     shadows: true, shadowMapSize: 1024, shadowDistance: 70,
     postfx: true, bloom: true, fxaa: true,
     drawDistance: 480, detailDistance: 130,
-    trafficMax: 10, parkedMax: 10, pedsMax: 10, particlesMax: 700, skidMax: 240, decalsMax: 48,
+    trafficMax: 12, parkedMax: 10, pedsMax: 14, particlesMax: 700, skidMax: 240, decalsMax: 48,
     dynamicLights: 3, envMapSize: 128, envMapUpdate: true,
     cloudLayers: 1, oceanDetail: 1, rainDrops: 900, vegetation: 0.8, propDensity: 0.8, windowLights: true,
     godRays: true, ssao: false, lensFx: false,
@@ -90,7 +90,7 @@ export const QUALITY = Object.freeze({
     shadows: true, shadowMapSize: 2048, shadowDistance: 110,
     postfx: true, bloom: true, fxaa: true,
     drawDistance: 700, detailDistance: 180,
-    trafficMax: 14, parkedMax: 16, pedsMax: 16, particlesMax: 1400, skidMax: 400, decalsMax: 96,
+    trafficMax: 16, parkedMax: 16, pedsMax: 22, particlesMax: 1400, skidMax: 400, decalsMax: 96,
     dynamicLights: 5, envMapSize: 256, envMapUpdate: true,
     cloudLayers: 2, oceanDetail: 2, rainDrops: 1800, vegetation: 1, propDensity: 1, windowLights: true,
     godRays: true, ssao: true, lensFx: true,
@@ -103,7 +103,7 @@ export const QUALITY = Object.freeze({
     shadows: true, shadowMapSize: 4096, shadowDistance: 150,
     postfx: true, bloom: true, fxaa: true,
     drawDistance: 1000, detailDistance: 240,
-    trafficMax: 18, parkedMax: 22, pedsMax: 22, particlesMax: 2400, skidMax: 600, decalsMax: 160,
+    trafficMax: 20, parkedMax: 22, pedsMax: 28, particlesMax: 2400, skidMax: 600, decalsMax: 160,
     dynamicLights: 8, envMapSize: 256, envMapUpdate: true,
     cloudLayers: 2, oceanDetail: 2, rainDrops: 3000, vegetation: 1, propDensity: 1, windowLights: true,
     godRays: true, ssao: true, lensFx: true,
@@ -139,6 +139,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoAim: true,            // legacy switch (false = aim assist off when aimAssist is not set)
   aimAssist: 'medium',      // 'off' | 'low' | 'medium' | 'high': aim assist strength (entities/playerFoot.js ASSIST)
   showFps: false,
+  devTools: true,           // DEV button on the HUD + "Geliştirici" in the pause menu (F1 / ` always open the dev menu)
   subtitles: true,
   cameraShake: true,
   audioQuality: 'auto',     // 'auto' | 'low' | 'high' (audio tier: low = lighter reverb / fewer voices)

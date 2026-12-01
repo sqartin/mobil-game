@@ -233,7 +233,7 @@ export function createStadium(game) {
     }
     const mine = seat(m, ev.vehicle, slots[0], 0xd9d9d4);
     m.seatPlayer(mine);
-    const cars = [{ v: mine, you: true, name: 'Deniz', out: false, outT: 0, drv: null }];
+    const cars = [{ v: mine, you: true, name: 'Yasin', out: false, outT: 0, drv: null }];
     const derbyCars = [mine];                         // TrackDriver avoidance list (filled below)
     const types = ['sedan', 'hatch', 'suv', 'pickup', 'muscle'];
     for (let i = 0; i < n; i++) {

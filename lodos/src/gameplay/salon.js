@@ -245,13 +245,14 @@ export function createSalon(game) {
 
   return {
     name: 'salon',
+    styler,                          // hair / beard / tattoo styling, also used by the story for NPC looks
     init, update, reset,
     frameUpdate(realDt) { shopUI.update(realDt); },
     get style() { return style; },
     get session() { return session; },
     get venues() { return venues; },
     get shop() { return shopUI; },
-    styler, items, buy, setStyle, openChair, closeChair,
+    items, buy, setStyle, openChair, closeChair,
     dispose() {
       for (const off of offs) safe(off); offs = [];
       if (session) closeChair(false);

@@ -4,6 +4,9 @@ await sleep(1200);
 const r = {};
 const p = game.flow.newGame(); if (game.flow.finish) game.flow.finish(); await p;
 await sleep(3000);
+// (the story opens with chapter / title cards: drop the opening mission and wait for free roam)
+if (game.missions && game.missions.active) game.missions.abort();
+for (let i = 0; i < 40 && game.mode !== 'play'; i++) await sleep(250);
 for (const k of ['peds', 'traffic', 'police']) if (game[k] && game[k].setEnabled) game[k].setEnabled(false);
 const pl = game.player, ch = () => pl.character;
 pl.teleport(-227, game.world.heightAt(-227, -200) + 0.05, -200, Math.PI / 2);

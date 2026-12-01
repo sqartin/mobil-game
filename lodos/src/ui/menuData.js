@@ -11,6 +11,7 @@ export const SETTINGS_TABS = [
     { key: 'adaptiveResolution', label: 'Uyarlanabilir çözünürlük', hint: 'Kare hızı düşünce çözünürlüğü kendiliğinden azaltır.', type: 'toggle' },
     { key: 'occlusion', label: 'Gizli nesneleri çizme', hint: 'Binaların arkasında kalanları çizmeyerek kare hızını artırır.', type: 'toggle' },
     { key: 'showFps', label: 'FPS göstergesi', type: 'toggle' },
+    { key: 'devTools', label: 'Geliştirici araçları', hint: 'Ekrandaki DEV düğmesini ve hile menüsünü açar.', type: 'toggle' },
     { key: '@fullscreen', label: 'Tam ekran', type: 'toggle' },
   ] },
   { id: 'audio', label: 'Ses', icon: 'sound', rows: [
@@ -54,7 +55,8 @@ export const LICENSES = [
   ['Yazı tipleri', 'Barlow, Barlow Condensed — SIL OFL 1.1'],
   ['3B motor', 'three.js — MIT'],
   ['Fizik', 'cannon-es — MIT'],
-  ['Radyo müzikleri', 'Kevin MacLeod (incompetech.com) — CC BY 4.0: Volatile Reaction, Rocket Power, Killers, Hard Boiled, Hitman, Digya, Cipher, Club Seamus, Tabuk, Cloud Dancer, Le Grand Chase, Hillbilly Swing, Sergio\'s Magic Dustbin'],
+  ['Radyo müzikleri', 'Kevin MacLeod (incompetech.com) — CC BY 4.0: Volatile Reaction, Rocket Power, Killers, Hard Boiled, Hitman, Digya, Cipher, Club Seamus, Tabuk, Cloud Dancer, Le Grand Chase, Hillbilly Swing, Sergio\'s Magic Dustbin, Newer Wave, Voltaic, Neon Laser Horizon, Miami Nights - Extended Theme, Chill Wave, Bossa Antigua, Backbay Lounge, Mystery Bazaar, Ibn Al-Noor, Finding the Balance, Return of the Mummy, Brain Dance, District Four, Shiny Tech, Twisted, Exhilarate, Motherlode, Lewis and Dekalb, Basic Implosion, Laser Groove, Zazie, Apero Hour, Night in Venice'],
+  ['Oyun müzikleri', 'Kevin MacLeod (incompetech.com) — CC BY 4.0: Andreas Theme, Spy Glass, Eastern Thought, On My Way, Late Night Radio, Enter the Maze, Crypto, Industrial Cinematic, Cut and Run, Exit the Premises, Movement Proposition, Hiding Your Reality, Five Armies'],
 ];
 
 export const SCHEMES = [['touch', 'Dokunmatik'], ['keyboard', 'Klavye'], ['gamepad', 'Oyun kolu']];
