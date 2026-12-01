@@ -5,6 +5,8 @@
 //   artifact.html  page fragment for publishing (loads ./game.js as a sibling file)
 //   assets/world/world.bin  build-time world bake (tools/bakeWorld.mjs, src/world/worldBake.js); --no-bake skips it
 //   --names        minified whitespace/syntax but readable function names (CPU profiles)
+//   --dev-unlock   internal test builds (android/build-apk.mjs --dev): the DEV menu works without the paid
+//                  'gelistirici_menusu' product (src/store/store.js reads __DEV_UNLOCK__)
 import { build } from 'esbuild';
 import { mkdir, writeFile, readFile, stat, cp, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -18,6 +20,7 @@ import { bakeWorld } from './tools/bakeWorld.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dev = process.argv.includes('--dev');
 const names = process.argv.includes('--names');   // minified but readable function names (CPU profiles)
+const devUnlock = dev || process.argv.includes('--dev-unlock');
 const dist = path.join(root, 'dist');
 await mkdir(dist, { recursive: true });
 
@@ -37,7 +40,7 @@ await build({
   legalComments: 'none',
   outfile: path.join(dist, 'game.js'),
   logLevel: 'warning',
-  define: { __DEV__: dev ? 'true' : 'false', ...(bake ? { __WORLD_BAKE__: JSON.stringify(bake.id) } : {}) },
+  define: { __DEV__: dev ? 'true' : 'false', __DEV_UNLOCK__: devUnlock ? 'true' : 'false', ...(bake ? { __WORLD_BAKE__: JSON.stringify(bake.id) } : {}) },
 });
 const js = await readFile(path.join(dist, 'game.js'), 'utf8');
 const fontCSS = await inlineFontCSS();

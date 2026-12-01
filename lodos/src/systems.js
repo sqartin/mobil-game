@@ -45,6 +45,7 @@ import { createPostfx } from './fx/postfx.js';
 import { createFlow } from './gameplay/flow.js';
 import { createDebug } from './debug/debug.js';
 import { createDevMenu } from './ui/devmenu.js';
+import { createStore } from './store/store.js';
 
 import { SYSTEM_NAMES } from './systemNames.js';
 
@@ -93,6 +94,7 @@ const FACTORIES = [
   ['ui', createUI],
   ['postfx', createPostfx],
   ['flow', createFlow],
+  ['store', createStore],
   ['devmenu', createDevMenu],
   ['debug', createDebug],
 ];

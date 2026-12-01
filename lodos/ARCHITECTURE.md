@@ -617,3 +617,17 @@ system init. **Every use must keep a procedural fallback** for when `game.assets
   4 AI cars race 3 laps of an oval on the pitch (TrackDriver), bet on one, skip to the result. Save key `streetRaces`.
 - Kahvehane: Üsküdar + Beşiktaş (07:00–01:00). Tavla (`tavla.js` rules + heuristic AI, board in `kahvehaneUI.js`,
   #earn-layer z 28): win ×2, mars ×3; bilek güreşi ladder (tap meter, push ∝ Kas); çay 5 ₺ +5 can. Save key `kahvehane`.
+
+## Store v1 — in-app purchases, DEV gate, ads abstraction (`store/store.js`, system `store` after `flow`)
+- `game.store`: products in `store/catalog.js` (`gelistirici_menusu`, `reklamsiz` non-consumable; `baslangic_paketi`,
+  `para_10k/50k/250k` consumable). Back-ends (`store/billing.js`): `play` = `window.LodosBilling` (Android,
+  `android/src/.../BillingBridge.java`, Play Billing 8, events `lodos:billing`), `mock` (`?iap=mock`, tests), `none` (web).
+  `owns(id)`, `list()`, `purchase(id)`, `restore()`, `devUnlocked`, `gated`, `renderPanel(body)` ("Mağaza", `ui/storeUI.js`,
+  main + pause menu, `menus.showStore({ focus })`). Save key `store` (entitlements + purchase-token ledger; not cleared
+  by "Yeni Oyun"). Consumables: token recorded → consumed → granted into the current wallet in mode 'play' → 'applied'
+  on the next `flow:saved`; a token is never granted twice. Events `store:changed|owned|granted|error`.
+- DEV menu: in `play` / `mock` builds `devmenu.open()` and the DEV button need `gelistirici_menusu`
+  (`devmenu.locked`; `cheats.*` stay callable). Unlocked by `build.mjs --dev|--dev-unlock` (`__DEV_UNLOCK__`) or `?dev=1`
+  outside the app; the plain web build and the harness are never gated.
+- Ads: `store/ads.js` (`game.store.ads`), provider `none` in the shipped app (no SDK; `reklamsiz` hidden). Plug-in plan:
+  `store/ADS.md`. Play release process / Android build (`android/build-apk.mjs --aab`): `store/PLAY_STORE.md`.

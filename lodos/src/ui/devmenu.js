@@ -28,6 +28,9 @@
 //   anyActive                    any toggle on (the "HİLE AÇIK" tag)
 //   button, tag                  the DEV button / tag elements (inside #ui-root, z-index 26)
 //   setButtonVisible(bool)       master switch for the DEV button (F1 / backquote keep working)
+//   locked                       paid gate (game.store.devUnlocked === false, Play / mock billing builds): no DEV button,
+//                                open() shows the Mağaza on 'gelistirici_menusu' instead, saved toggles are not applied and
+//                                are switched off when the entitlement goes away (refund). cheats.* stay callable (tests).
 //   dispose()
 // How the toggles work (no gameplay module offers dedicated hooks yet, so they are applied from outside, every frame,
 // allocation-free): god = player.character.invulnerable (+ topped-up health); infinite ammo = inventory.infiniteReserve
@@ -43,6 +46,8 @@ const SAVE_KEY = 'dev';
 const TOGGLES = ['infiniteAmmo', 'god', 'superSpeed', 'superJump', 'policeOff', 'vehicleInvincible', 'timeFrozen'];
 const SPEED_MUL = 1.9, JUMP_MUL = 2.1;
 const real = (s) => !!s && s.isStub !== true;
+/** The DEV menu is a paid unlock in store builds (src/store/store.js). */
+const storeLocked = (game) => real(game.store) && game.store.devUnlocked === false;
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 // The key router is installed when this module is evaluated, i.e. before any system factory runs, so it is the FIRST
@@ -390,8 +395,9 @@ export function createDevMenu(game) {
     if (!button) return;
     const ctx = real(game.input) ? game.input.context : 'foot';
     const play = game.mode === 'play' && !game.paused && ctx !== 'cutscene';
-    button.classList.toggle('vis', buttonWanted && play && !isOpen);
-    tag.classList.toggle('vis', play && !isOpen && anyActive());
+    const locked = storeLocked(game);
+    button.classList.toggle('vis', buttonWanted && play && !isOpen && !locked);
+    tag.classList.toggle('vis', play && !isOpen && anyActive() && !locked);
   }
 
   // ------------------------------------------------------------------ open / close
@@ -414,17 +420,22 @@ export function createDevMenu(game) {
     toggles,
     button: null, tag: null,
     get isOpen() { return isOpen; },
+    get locked() { return storeLocked(game); },
     get anyActive() { return anyActive(); },
 
     init() {
       const saved = game.save && typeof game.save.get === 'function' ? game.save.get(SAVE_KEY, null) : null;
-      if (saved && typeof saved === 'object') for (const k of TOGGLES) if (typeof saved[k] === 'boolean') toggles[k] = saved[k];
+      if (saved && typeof saved === 'object' && !storeLocked(game)) for (const k of TOGGLES) if (typeof saved[k] === 'boolean') toggles[k] = saved[k];
       buildButton();
       activeKeyHandler = onKey;
       const ev = game.events;
       offs.push(ev.on('game:mode', (m) => { if (isOpen && m && m.mode !== 'play') api.close(); refreshBadge(); }));
       offs.push(ev.on('game:paused', (p) => { if (isOpen && p && p.paused) api.close(); refreshBadge(); }));
       offs.push(ev.on('input:context', refreshBadge));
+      offs.push(ev.on('store:changed', () => {
+        if (storeLocked(game)) { if (isOpen) api.close(); for (const k of TOGGLES) if (toggles[k]) { const f = cheats['set' + k[0].toUpperCase() + k.slice(1)]; if (typeof f === 'function') f(false); else setToggle(k, false); } }
+        refreshBadge();
+      }));
       offs.push(ev.on('app:back', () => { if (isOpen) api.close(); }));
       offs.push(ev.on('mission:passed', () => { if (finishing) { finishing = false; try { game.missions.debug.autopilot(false); } catch (err) { /* */ } } }));
       offs.push(ev.on('mission:failed', () => { if (finishing) { finishing = false; try { game.missions.debug.autopilot(false); } catch (err) { /* */ } } }));
@@ -434,6 +445,7 @@ export function createDevMenu(game) {
 
     open() {
       if (isOpen) return;
+      if (storeLocked(game)) { try { game.store.offerDev(); } catch (err) { /* optional */ } return; }
       if (!view) view = createDevMenuView(game, api, { VEHICLE_DEFS, VEHICLE_IDS });
       if (!view) return;
       isOpen = true;

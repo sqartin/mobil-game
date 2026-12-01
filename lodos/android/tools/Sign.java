@@ -1,6 +1,6 @@
 // Signs an aligned APK with APK Signature Scheme v2 and verifies the result (apksig library).
 // v2 alone is complete for minSdk >= 24 (Android 7+); the legacy v1 JAR signature is only needed below that.
-// usage: java -cp apksig.jar:. Sign <keystore.p12> <storepass> <alias> <in.apk> <out.apk> <minSdk>
+// usage: java -cp apksig.jar:. Sign <keystore.p12> <storepass | env:VAR> <alias> <in.apk> <out.apk> <minSdk>
 import com.android.apksig.ApkSigner;
 import com.android.apksig.ApkVerifier;
 
@@ -16,7 +16,7 @@ import java.util.List;
 
 public class Sign {
     public static void main(String[] a) throws Exception {
-        char[] pass = a[1].toCharArray();
+        char[] pass = (a[1].startsWith("env:") ? System.getenv(a[1].substring(4)) : a[1]).toCharArray();
         KeyStore ks = KeyStore.getInstance("PKCS12");
         try (FileInputStream in = new FileInputStream(a[0])) { ks.load(in, pass); }
         PrivateKey key = (PrivateKey) ks.getKey(a[2], pass);

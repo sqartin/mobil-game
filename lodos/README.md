@@ -10,7 +10,9 @@ npm install
 node build.mjs                 # dist/ : index.html + game.js + assets/
 node tools/serve.mjs 8080      # http://localhost:8080 (dosya:// ile değil, sunucu üzerinden açın)
 node android/build-apk.mjs     # release/LodosKorfezi-<sürüm>.apk (Android SDK gerekmez)
+node android/build-apk.mjs --aab   # Play Store paketi (.aab, yükleme anahtarıyla imzalı) — store/PLAY_STORE.md
 ```
+Uygulama içi satın almalar (Mağaza), Play Store hazırlığı ve mağaza materyalleri: `store/`.
 
 ## Varlıklar
 Fotoğrafik dokular, HDR gökyüzleri ve sokak eşyası modelleri Poly Haven'dan (CC0) alınmıştır; liste için
