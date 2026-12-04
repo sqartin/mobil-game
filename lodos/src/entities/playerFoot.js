@@ -23,6 +23,10 @@
 // (character.climbHint) the jump action shows the prompt "Tırman" and climbs it (also higher walls, up to 4 m).
 // On land, jump into a low wall (0.55..1.95 m) mantles onto it (characters.js).
 //
+// People in vehicles: seated characters (police / gang drivers, passengers) and the traffic placeholder drivers are
+// targets too while combat.cabin.exposed() says their glass can be shot through (not armoured, not the tank crew): the
+// lock / pick / bracket use their head, line-of-sight checks ignore their own vehicle, and the crosshair resting on a
+// vehicle picks whoever sits behind that glass. Same strength rules (bystanders only on 'high' or under the crosshair).
 // Aim assist (settings.aimAssist 'off' | 'low' | 'medium' | 'high', default 'medium' — see ASSIST; firearms except the
 // rocket launcher; below 'high' it never picks bystanders by itself, only hostiles / recent attackers): while aiming or firing the
 // best head is locked — inside a cone around the view (wider on touch / gamepad and when hip-firing), in range, in
@@ -107,7 +111,8 @@ export function createFootControl(game, player, state) {
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _tgt = new THREE.Vector3(), _p = new THREE.Vector3();
   const _h = new THREE.Vector3(), _c = new THREE.Vector3();
   const rayOpts = { mask: GROUPS.STATIC | GROUPS.VEHICLE | GROUPS.CHARACTER | GROUPS.PROP, ignoreBody: null };
-  const losOpts = { mask: GROUPS.STATIC | GROUPS.VEHICLE, ignoreBody: null };
+  const losIgnore = [null, null];
+  const losOpts = { mask: GROUPS.STATIC | GROUPS.VEHICLE, ignoreBodies: losIgnore };
   const fireOpts = { inventory: null, spreadMul: 1 };
   const aimOpts = { range: 45, cone: 0.5 };
   const rocketAim = { range: 160, cone: 0.4, air: true };
@@ -169,7 +174,29 @@ export function createFootControl(game, player, state) {
 
   function isTargetable(e) {
     return !!e && e !== state.character && e.alive !== false && e.kind !== 'vehicle' && e.kind !== 'prop'
-      && !!e.position && typeof e.head === 'function' && !e.vehicle && e.state !== 'ragdoll';
+      && !!e.position && typeof e.head === 'function' && (!e.vehicle || seatedTarget(e)) && e.state !== 'ragdoll';
+  }
+  /** Somebody sitting in a vehicle can be aimed at through its glass (not armoured / hidden — combatCabin.exposed). */
+  function seatedTarget(e) {
+    const v = e.vehicle, cab = game.combat && game.combat.cabin;
+    if (!v || v.alive === false || v === state.vehicle || !cab || typeof cab.exposed !== 'function') return false;
+    if (e.isTrafficDriver && v.driver !== e) return false;
+    return cab.exposed(e);
+  }
+  /** Is the line a → b blocked by the world / a vehicle? The target's own vehicle does not count (its glass). */
+  function sightBlocked(ch, a, b, c) {
+    const physics = game.physics;
+    if (!physics || typeof physics.raycast !== 'function') return false;
+    losIgnore[0] = ch.body || null;
+    losIgnore[1] = c && c.vehicle && c.vehicle.body ? c.vehicle.body : null;
+    const block = physics.raycast(a, b, losOpts);
+    losIgnore[0] = null; losIgnore[1] = null;
+    return !!block;
+  }
+  /** Traffic drivers (placeholders, not in characters.list) as aim candidates: the i-th one with a vehicle, or null. */
+  function trafficDriver(v) {
+    const d = v && v.driver;
+    return d && d.isTrafficDriver && d.alive !== false && !d.character && v.alive !== false ? d : null;
   }
 
   function chestOf(e, out) {
@@ -215,13 +242,16 @@ export function createFootControl(game, player, state) {
     const chars = game.characters;
     const list = chars && !chars.isStub ? chars.list : null;
     if (!Array.isArray(list)) return null;
-    const wall = hit ? hit.distance + 0.5 : range;
-    const physics = game.physics;
+    // the crosshair on a vehicle: its occupants behind the glass are fair game (and bystanders inside count as "on" it)
+    const inVeh = hit && hit.entity && hit.entity.kind === 'vehicle' ? hit.entity : null;
+    const wall = hit ? hit.distance + (inVeh ? 3.2 : 0.5) : range;
+    const vl = game.vehicles && !game.vehicles.isStub && Array.isArray(game.vehicles.list) ? game.vehicles.list : null;
+    const nChars = list.length, n = nChars + (vl ? vl.length : 0);
     let best = null, bestScore = Infinity;
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      if (!isTargetable(c) || !autoPickable(c)) continue;
-      const px = c.position.x - _a.x, py = c.position.y + 1.4 - _a.y, pz = c.position.z - _a.z;
+    for (let i = 0; i < n; i++) {
+      const c = i < nChars ? list[i] : trafficDriver(vl[i - nChars]);
+      if (!isTargetable(c) || !(autoPickable(c) || (inVeh && c.vehicle === inVeh))) continue;
+      const px = c.position.x - _a.x, py = c.position.y + (c.vehicle ? 0.6 : 1.4) - _a.y, pz = c.position.z - _a.z;
       const along = px * _rd.x + py * _rd.y + pz * _rd.z;
       if (along < 0.3 || along > wall + 1) continue;
       const off = Math.sqrt(Math.max(0, px * px + py * py + pz * pz - along * along));
@@ -237,13 +267,8 @@ export function createFootControl(game, player, state) {
       if (ang > cone) continue;
       const score = ang + along * 0.0015 + (isHostile(c) ? 0 : 0.01);
       if (score >= bestScore) continue;
-      if (physics && typeof physics.raycast === 'function') {
-        headOf(c, _h);
-        losOpts.ignoreBody = ch.body || null;
-        const block = physics.raycast(_a, _h, losOpts);
-        losOpts.ignoreBody = null;
-        if (block) continue;
-      }
+      headOf(c, _h);
+      if (sightBlocked(ch, _a, _h, c)) continue;
       best = c; bestScore = score;
     }
     return best;
@@ -334,13 +359,8 @@ export function createFootControl(game, player, state) {
     return c.team === 'police' ? 0.05 : 0;
   }
   function losTo(ch, c) {
-    const physics = game.physics;
-    if (!physics || typeof physics.raycast !== 'function') return true;
     headOf(ch, _a); headOf(c, _h);
-    losOpts.ignoreBody = ch.body || null;
-    const block = physics.raycast(_a, _h, losOpts);
-    losOpts.ignoreBody = null;
-    return !block;
+    return !sightBlocked(ch, _a, _h, c);
   }
   /**
    * Best head to lock: inside `cone` around the camera view, within range, in sight. dirSign ≠ 0: only targets on
@@ -356,9 +376,12 @@ export function createFootControl(game, player, state) {
     let ref = 0;
     if (dirSign && lock) { headOf(lock, _h); ref = Math.atan2(_h.x - cam.x, _h.z - cam.z); }
     let best = null, bestScore = Infinity;
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      if (c === exclude || c === lock && dirSign || !isTargetable(c) || !autoPickable(c)) continue;
+    // + traffic drivers (placeholders) sitting behind the glass
+    const vl = game.vehicles && !game.vehicles.isStub && Array.isArray(game.vehicles.list) ? game.vehicles.list : null;
+    const nChars = list.length, n = nChars + (vl ? vl.length : 0);
+    for (let i = 0; i < n; i++) {
+      const c = i < nChars ? list[i] : trafficDriver(vl[i - nChars]);
+      if (!c || c === exclude || c === lock && dirSign || !isTargetable(c) || !autoPickable(c)) continue;
       const px = c.position.x - ch.position.x, pz = c.position.z - ch.position.z;
       const flat = Math.hypot(px, pz);
       if (flat > range || flat < 0.4) continue;

@@ -489,7 +489,9 @@ export function createPolice(game) {
       }
       n = u.officers.length;
     }
-    if (n > 0 && seated === n && !hasDriver(u)) {     // nobody took the wheel: shuffle the first one over
+    // nobody took the wheel (or the driver was shot dead at it: the body is pulled out once the car has rolled to a
+    // stop — vehicles.js lets it coast): shuffle the first one over
+    if (n > 0 && seated === n && !hasDriver(u) && Math.abs(num(v.speed)) < 1.5) {
       unseat(u.officers[0], 'left'); seat(u.officers[0], v, 0);
     }
     return n > 0 && seated === n && hasDriver(u);

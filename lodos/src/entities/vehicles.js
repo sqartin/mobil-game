@@ -18,6 +18,12 @@
 //            burnTime                         seconds a burning vehicle has left before it explodes
 //            seatHeadroom(index) → m      free height above the seat cushion (seatPosition) to the roof lining
 //            hideOccupants                true for the tank: seated characters are hidden
+//            armored                      bulletproof glass + body for bullets (tank, swat van; robberyTruck sets it
+//                                         on the cash truck) — combatCabin.js
+//            A dead driver in seat 0 (alive === false, shot at the wheel: characters.js keeps the body slumped in the
+//            seat) overrides the controls every step (_deadDriver): no throttle, light brake, drifting wheel, a short
+//            horn blast — the car coasts to a stop whatever AI brain is still attached. Glass: model.breakGlass /
+//            repairGlass (repair() restores the windows).
 //            inWater, sinking             in deep water (> SINK_DEPTH) with the body under the surface: the vehicle is
 //                                         slowed and sinks; after EJECT_AFTER s every occupant is put out (they swim;
 //                                         the player module takes its own character out first), after WRECK_AFTER s
@@ -153,6 +159,8 @@ class Vehicle {
     this.driver = null;
     this.occupants = [];
     this.hideOccupants = def.body === 'tank';
+    this.armored = def.body === 'tank' || def.id === 'swat';     // bulletproof glass / body (combatCabin.js)
+    this._deadDrv = null; this._deadSteer = 0; this._deadHornT = 0;
     const A = this.model.anchors;
     this._seatPts = A && Array.isArray(A.seats) && A.seats.length ? A.seats : null;
     this._headroom = A && Array.isArray(A.headroom) ? A.headroom : null;
@@ -292,6 +300,7 @@ class Vehicle {
   // ------------------------------------------------------------------------------------------- simulation
   _fixed(h, env) {
     if (this.inWater && this.mode === 'kinematic') this.setMode('physics');
+    if (this.mode === 'kinematic' && this._seats[0] && this._seats[0].alive === false) this.setMode('physics');   // dead at the wheel
     if (this.mode === 'kinematic') { this._railStep(h); return; }
     if (this.inWater) {
       // water drag: the car slows down and sinks slowly instead of dropping like a stone
@@ -312,10 +321,30 @@ class Vehicle {
     // the wave 3 turning pass (vehiclePhysics) is for the player's own hands: AI brains (incl. on the player's car)
     // steer through the plain model they invert
     const ai = this.isPlayerVehicle ? this._sys.game.aiDrivers : null;
+    const dd = this._seats[0];
+    if (dd && dd.alive === false && !this.isBoat) this._deadDriver(dd, c, h);
     this.sim.humanSteer = this.isPlayerVehicle && !(ai && !ai.isStub && typeof ai.get === 'function' && ai.get(this));
     this.sim.step(h, c, env);
     if (this.sim.shifted) this._shiftFx = true;
     if (this.isBike) this._upright(h);
+  }
+
+  /**
+   * The driver died at the wheel (shot through the glass, combatCabin.js): whatever brain still writes the controls is
+   * overridden — foot off the throttle, a light drag on the brake, the wheel drifting to one side — so the car rolls
+   * on and coasts to a stop (or into whatever is in the way); the slumped body leans on the horn for a moment.
+   */
+  _deadDriver(d, c, h) {
+    if (this._deadDrv !== d) {
+      this._deadDrv = d;
+      this._deadSteer = (this._sys.game.rng.next() - 0.5) * 0.5;
+      this._deadHornT = this.isBike ? 0 : 2.5;
+      if (this.mode === 'kinematic') this.setMode('physics');
+    }
+    c.throttle = 0; c.handbrake = false;
+    c.brake = Math.abs(this.speed) > 1 ? 0.12 : 0.6;
+    c.steer += (this._deadSteer - c.steer) * Math.min(1, h * 2);
+    if (this._deadHornT > 0) { this._deadHornT -= h; this._horn = this._deadHornT > 0 && this.alive; }
   }
 
   /** Two-wheelers: hold the chassis upright (roll angle and roll rate → 0); the lean is purely visual. */
@@ -830,6 +859,7 @@ class Vehicle {
     this._stopFire();
     if (this._smokeEm) { this._smokeEm.stop?.(); this._smokeEm = null; }
     this.model.setDamage(0);
+    if (typeof this.model.repairGlass === 'function') this.model.repairGlass();
     if (this.color !== undefined) this.model.setColor(this.color);
     if (this.mode !== 'parked') this.engineOn = true;
     this.body.wakeUp();

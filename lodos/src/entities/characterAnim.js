@@ -83,7 +83,7 @@ const RIDER_POSES = {
     [B.HIPS]: [0.08, 0, 0], [B.SPINE]: [0.36, 0, 0], [B.CHEST]: [0.12, 0, 0], [B.NECK]: [-0.32, 0, 0], [B.HEAD]: [-0.14, 0, 0],
     [B.UAL]: [-0.88, 0, 0.16], [B.UAR]: [-0.88, 0, -0.16], [B.LAL]: [-0.42, 0, 0], [B.LAR]: [-0.42, 0, 0] } },
 };
-const isSeatedPose = (p) => p === 'drive' || p === 'passenger' || p === 'sit' || p === 'ride';
+const isSeatedPose = (p) => p === 'drive' || p === 'passenger' || p === 'sit' || p === 'ride' || p === 'slump';
 const POSE_DEF = {
   talk: { b: { [B.UAR]: [-0.55, 0.2, -0.12], [B.LAR]: [-1.3, 0, 0], [B.UAL]: [-0.22, -0.1, 0.1], [B.LAL]: [-0.85, 0, 0] } },
   cower: { drop: 0.36, b: { [B.SPINE]: [0.5, 0, 0], [B.CHEST]: [0.4, 0, 0], [B.NECK]: [0.3, 0, 0], [B.HEAD]: [0.25, 0, 0], [B.UAL]: [-2.25, 0, -0.3], [B.UAR]: [-2.25, 0, 0.3], [B.LAL]: [-2.05, 0, 0], [B.LAR]: [-2.05, 0, 0] } },
@@ -115,6 +115,10 @@ const POSE_DEF = {
   laugh: { rate: 7, b: { [B.SPINE]: [-0.1, 0, 0], [B.HEAD]: [-0.22, 0, 0], [B.UAR]: [-0.45, 0, -0.1], [B.LAR]: [-1.6, 0, 0], [B.UAL]: [-0.1, 0, 0.1], [B.LAL]: [-0.3, 0, 0] } },
   cheer: { b: { [B.SPINE]: [-0.08, 0, 0], [B.UAL]: [-0.2, 0, 2.5], [B.UAR]: [-0.2, 0, -2.5], [B.LAL]: [-0.3, 0, 0.3], [B.LAR]: [-0.3, 0, -0.3], [B.HEAD]: [-0.15, 0, 0] } },
   drive: { legs: true, b: { ...CAR_LEGS, [B.HIPS]: [-0.2, 0, 0], [B.SPINE]: [0.06, 0, 0], [B.NECK]: [0.12, 0, 0], [B.UAL]: [-0.92, 0, -0.1], [B.UAR]: [-0.92, 0, 0.1], [B.LAL]: [-0.72, 0, 0], [B.LAR]: [-0.72, 0, 0] } },
+  // slump: shot dead in a car seat (characters.js) — sagged forward and to the door side, head down on the chest, arms
+  // hanging into the lap / footwell
+  slump: { rate: 5, legs: true, b: { ...CAR_LEGS, [B.HIPS]: [-0.12, 0, 0], [B.SPINE]: [0.32, 0, 0.14], [B.CHEST]: [0.22, 0.05, 0.12], [B.NECK]: [0.5, 0, 0.2], [B.HEAD]: [0.42, 0.3, 0.32],
+    [B.SHL]: [0, 0, -0.12], [B.SHR]: [0, 0, 0.12], [B.UAL]: [-0.18, 0, 0.12], [B.UAR]: [-0.3, 0, -0.06], [B.LAL]: [-0.35, 0, 0], [B.LAR]: [-0.55, 0, 0] } },
   passenger: { legs: true, b: { ...CAR_LEGS, [B.HIPS]: [-0.22, 0, 0], [B.SPINE]: [0.06, 0, 0], [B.NECK]: [0.14, 0, 0], [B.UAL]: [-0.4, 0, 0.05], [B.UAR]: [-0.4, 0, -0.05], [B.LAL]: [-0.85, 0, 0], [B.LAR]: [-0.85, 0, 0] } },
   ...RIDER_POSES,
 };

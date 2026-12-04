@@ -41,9 +41,17 @@
 //   TUNING.headshotHeight (1.45 m) above its feet, or whose ray passes through the head sphere (character.head(),
 //   radius TUNING.headRadius) before anything else — the head is a real hit volume even above the collision capsule.
 //   fire() opts.spreadMul = 0 gives a perfectly accurate shot (the player's first aimed shot at a head).
-//   Vehicles take ×0.6 bullet damage. Cabin rule: a bullet that strikes the upper 45 % of the hull (the glasshouse) of an
-//   occupied vehicle has a 35 % chance to also wound the occupant sitting closest to the hit point for 70 % of the
-//   bullet's damage. The shooter's own vehicle is never hit.
+//   Vehicles take ×0.6 bullet damage. The shooter's own vehicle is never hit.
+//   People inside vehicles (combatCabin.js): every hitscan ray is also traced against the hulls of nearby occupied
+//   vehicles (and the one the physics ray hit). A round entering a window shatters that pane (glass burst + sound; the
+//   pane stays out, model.breakGlass) and goes on to the seated occupants — head sphere (× headshotMul as usual),
+//   chest / hip — for CABIN.glassMul of the damage; the vehicle only takes a scratch. Body panels / the roof: the
+//   vehicle takes the hit as before and only CABIN.panelChance of the rounds go through to an occupant (× panelMul).
+//   Armoured vehicles (vehicle.armored: tank, swat van, cash truck) stop everything. Riders of two-wheelers, bicycles,
+//   boats and the jet ski are hit directly. The player hit inside his own car takes × CABIN.playerMul. Occupant hits
+//   carry info.cabin = true ('combat:hit' as usual). A non-player shot dead in a car stays slumped in the seat
+//   (characters.js) and a dead driver lets the car coast to a stop (vehicles.js).
+//   cabin (the combatCabin instance: trace / shatter / exposed / isArmored / TUNING) is exposed on the system.
 //   Ray budget: at most TUNING.raysPerFrame hitscan rays per frame. AI shots that do not fit are refused (fire() returns
 //   false without spending ammo or cadence) so the player's shots are never dropped; an AI shotgun blast may be cast with
 //   fewer, proportionally stronger pellets.
@@ -56,13 +64,14 @@ import { createWeaponModel, applyGrip, disposeWeaponModels } from './weaponModel
 import { createExplosions } from './combatExplosions.js';
 import { createRockets, leadDirection } from './combatRockets.js';
 import { WEAPON_BACK } from './weaponModels.js';
+import { createCabin } from './combatCabin.js';
 
 export { WEAPONS, WEAPON_IDS, FIREARM_IDS };
 
 export const TUNING = {
   raysPerFrame: 32, playerReserve: 10,
   headshotHeight: 1.45, headshotMul: 2, headRadius: 0.14,
-  vehicleMul: 0.6, cabinBand: 0.55, cabinChance: 0.35, cabinMul: 0.7,
+  vehicleMul: 0.6,
   heatSpread: 1.6, heatHold: 0.15, heatRecover: 2.5,
   moveSpread: 0.8, airSpread: 1.5,
   drawTime: 0.22,
@@ -105,11 +114,11 @@ export function createCombat(game) {
 
   // ------------------------------------------------------------------ pooled payloads
   const infos = [];
-  for (let i = 0; i < 16; i++) infos.push({ source: null, type: 'bullet', point: new THREE.Vector3(), direction: new THREE.Vector3(), weapon: '', headshot: false });
+  for (let i = 0; i < 16; i++) infos.push({ source: null, type: 'bullet', point: new THREE.Vector3(), direction: new THREE.Vector3(), weapon: '', headshot: false, cabin: false });
   let infoN = 0;
   function nextInfo(source, type, point, direction, weapon) {
     const info = infos[infoN]; infoN = (infoN + 1) % infos.length;
-    info.source = source; info.type = type; info.weapon = weapon; info.headshot = false;
+    info.source = source; info.type = type; info.weapon = weapon; info.headshot = false; info.cabin = false;
     info.point.copy(point); info.direction.copy(direction);
     return info;
   }
@@ -124,6 +133,7 @@ export function createCombat(game) {
   }
 
   const explosions = createExplosions(game, { nextInfo, emitHit });
+  const cabin = createCabin(game);
   const rockets = createRockets(game, { nextInfo, emitHit, explode: (pos, o) => combat.explode(pos, o) });
 
   // ------------------------------------------------------------------ feedback helpers (guard stubs, reuse option objects)
@@ -459,10 +469,15 @@ export function createCombat(game) {
         _pd.set(_dir.x + _right.x * cx + _up2.x * cy, _dir.y + _right.y * cx + _up2.y * cy, _dir.z + _right.z * cx + _up2.z * cy).normalize();
         _end.set(origin.x + _pd.x * w.range, origin.y + _pd.y * w.range, origin.z + _pd.z * w.range);
         let hit = ray(origin, _end, _rayOpts);
+        const hitVeh = hit && hit.entity && hit.entity.kind === 'vehicle' ? hit.entity : null;
         const head = headRay(owner, origin, _pd, hit ? hit.distance : w.range, hit ? hit.entity : null);
         if (head) hit = head;
         else { const far = bodyRay(owner, origin, _pd, hit ? hit.distance : w.range); if (far) hit = far; }
-        if (hit) {
+        // people inside vehicles (windows, riders): see the header
+        const cab = cabin.trace(owner, origin, _pd, hit ? hit.distance : w.range, hitVeh);
+        if (cab && (!hit || hit.entity === cab.vehicle || cab.t <= hit.distance + 0.05)) {
+          resolveCabin(owner, w, cab, w.damage * pelletScale, _pd, _end);
+        } else if (hit) {
           _end.copy(hit.point);
           resolveHit(owner, w, hit, w.damage * pelletScale, _pd, !!head);
         }
@@ -656,22 +671,12 @@ export function createCombat(game) {
         if (typeof dealt !== 'number' || !isFinite(dealt)) dealt = dmg * TUNING.vehicleMul;
         emitHit(owner, entity, dealt, _hp, false, w.id);
       }
-      cabinHit(owner, w, entity, body, dmg, dir);
       return;
     }
     if (canDamage && ((group & GROUPS.CHARACTER) !== 0 || entity.kind === 'ped' || entity.kind === 'npc' || entity.kind === 'cop' || entity.kind === 'player')) {
-      let amount = dmg, head = false;
-      if (entity.alive !== false && !entity.vehicle && entity.state !== 'ragdoll' && entity.position
-        && (headHit || _hp.y - entity.position.y > TUNING.headshotHeight)) { amount *= TUNING.headshotMul; head = true; }
-      emitFx('hit_puff', _hp, _hn, head ? 1.1 : 0.8, 0x8f1d1d);
-      impactSound('bullet_flesh', _hp, 0.9);
-      if (entity.alive !== false) {
-        const info = nextInfo(owner, 'bullet', _hp, dir, w.id);
-        info.headshot = head;
-        let dealt = entity.takeDamage(amount, info);
-        if (typeof dealt !== 'number' || !isFinite(dealt)) dealt = amount;
-        emitHit(owner, entity, dealt, _hp, head, w.id);
-      }
+      const head = entity.alive !== false && !entity.vehicle && entity.state !== 'ragdoll' && !!entity.position
+        && (headHit || _hp.y - entity.position.y > TUNING.headshotHeight);
+      fleshHit(owner, w, entity, dmg, dir, head, false);
       return;
     }
     // static world or a knockable prop
@@ -691,6 +696,59 @@ export function createCombat(game) {
     if (decals < TUNING.decalsPerFrame && game.fx && !game.fx.isStub) { decals++; game.fx.decal('bullet', _hp, _hn, 0.12); }
   }
 
+  /** A bullet in a character at _hp / _hn (blood puff, flesh sound, damage × head, 'combat:hit'). */
+  function fleshHit(owner, w, entity, dmg, dir, head, inCabin) {
+    // the player inside his own car (NPC fire through the glass): modest (no head shots), so driving stays possible
+    const p = game.player, pc = p && !p.isStub ? p.character : null;
+    let target = entity;
+    if (inCabin && pc && entity === pc) { head = false; dmg *= cabin.TUNING.playerMul; if (typeof p.takeDamage === 'function') target = p; }
+    const amount = head ? dmg * TUNING.headshotMul : dmg;
+    emitFx('hit_puff', _hp, _hn, head ? 1.1 : 0.8, 0x8f1d1d);
+    impactSound('bullet_flesh', _hp, 0.9);
+    if (entity.alive === false) return;
+    const info = nextInfo(owner, 'bullet', _hp, dir, w.id);
+    info.headshot = head; info.cabin = !!inCabin;
+    let dealt = target.takeDamage(amount, info);
+    if (typeof dealt !== 'number' || !isFinite(dealt)) dealt = amount;
+    emitHit(owner, entity, dealt, _hp, head, w.id);
+  }
+
+  /** Apply one bullet to a combatCabin trace result (window / panel / armour / rider). `end` ← where the tracer stops. */
+  function resolveCabin(owner, w, r, baseDamage, dir, end) {
+    const v = r.vehicle, C = cabin.TUNING;
+    const dmg = baseDamage * damageFalloff(w, r.t);
+    if (r.kind === 'open' && r.occ) { cabinOccupant(owner, w, r, dmg, dir, 1, end); return; }
+    if (r.kind === 'glass') {
+      cabin.shatter(v, r);
+      cabinVehicle(owner, w, r, dmg * C.glassVehicleMul, dir, !r.occ);
+      if (r.occ) cabinOccupant(owner, w, r, dmg, dir, C.glassMul, end); else end.copy(r.point).addScaledVector(dir, 1.6);
+      return;
+    }
+    // body panel / roof / armour: the vehicle takes the hit (as resolveHit) …
+    _hp.copy(r.point); _hn.copy(r.normal);
+    emitFx('sparks', _hp, _hn, r.kind === 'armor' ? 1 : 0.8);
+    impactSound(game.rng.next() < (r.kind === 'armor' ? 0.6 : 0.3) ? 'ricochet' : 'bullet_impact', _hp, 0.8);
+    push(v.body, dir, 45);
+    cabinVehicle(owner, w, r, dmg, dir, true);
+    end.copy(r.point);
+    // … and now and then a round goes through a door into somebody (never through armour, never into the player)
+    const p = game.player;
+    if (r.kind !== 'armor' && r.occ && !(p && r.occ === p.character) && game.rng.next() < C.panelChance) cabinOccupant(owner, w, r, dmg, dir, C.panelMul, end);
+  }
+  function cabinOccupant(owner, w, r, dmg, dir, mul, end) {
+    _hp.copy(r.occPoint); _hn.copy(dir).negate();
+    fleshHit(owner, w, r.occ, dmg * mul, dir, r.head, true);
+    end.copy(r.occPoint);
+  }
+  function cabinVehicle(owner, w, r, dmg, dir, emit) {
+    const v = r.vehicle;
+    if (typeof v.takeDamage !== 'function' || v.alive === false || !(dmg > 0)) return;
+    const info = nextInfo(owner, 'bullet', r.point, dir, w.id);
+    let dealt = v.takeDamage(dmg * TUNING.vehicleMul, info);
+    if (typeof dealt !== 'number' || !isFinite(dealt)) dealt = dmg * TUNING.vehicleMul;
+    if (emit) emitHit(owner, v, dealt, r.point, false, w.id);
+  }
+
   /** Small physical nudge at the hit point (dynamic bodies only). */
   function push(body, dir, impulse) {
     if (!body || body.type !== CANNON.Body.DYNAMIC || !(body.mass > 0)) return;
@@ -698,32 +756,6 @@ export function createCombat(game) {
     _cp.set(_hp.x - body.position.x, _hp.y - body.position.y, _hp.z - body.position.z);
     body.wakeUp();
     body.applyImpulse(_ci, _cp);
-  }
-
-  /** Cabin rule (see header): bullets through the glasshouse may wound an occupant. */
-  function cabinHit(owner, w, vehicle, body, dmg, dir) {
-    if (vehicle.alive === false || !body || !body.aabb) return;
-    const lo = body.aabb.lowerBound.y, hi = body.aabb.upperBound.y;
-    if (!(hi > lo) || (_hp.y - lo) / (hi - lo) < TUNING.cabinBand) return;
-    const occ = vehicle.occupants;
-    let best = null, bestD = Infinity;
-    if (Array.isArray(occ)) {
-      for (let i = 0; i < occ.length; i++) {
-        const o = occ[i];
-        if (!o || o === owner || o.alive === false || !o.position) continue;
-        const d = o.position.distanceToSquared(_hp);
-        if (d < bestD) { bestD = d; best = o; }
-      }
-    }
-    const drv = vehicle.driver;
-    if (!best && drv && drv !== owner && drv.alive !== false && typeof drv.takeDamage === 'function') best = drv;
-    if (!best || typeof best.takeDamage !== 'function') return;
-    if (game.rng.next() >= TUNING.cabinChance) return;
-    const info = nextInfo(owner, 'bullet', _hp, dir, w.id);
-    let dealt = best.takeDamage(dmg * TUNING.cabinMul, info);
-    if (typeof dealt !== 'number' || !isFinite(dealt)) dealt = dmg * TUNING.cabinMul;
-    emitFx('glass', _hp, _hn, 0.6);
-    emitHit(owner, best, dealt, _hp, false, w.id);
   }
 
   // ------------------------------------------------------------------ melee
@@ -891,7 +923,7 @@ export function createCombat(game) {
     name: 'combat',
     WEAPONS, WEAPON_IDS, FIREARM_IDS, TUNING, stats,
     modifiers: null,
-    createInventory, fire, melee, autoAim, isHostile, leadAim, aimPoint, rockets,
+    createInventory, fire, melee, autoAim, isHostile, leadAim, aimPoint, rockets, cabin,
     inventoryOf(owner) { return (owner && inventories.get(owner)) || null; },
     explode(position, opts) {
       explosions.explode(position, opts); stats.explosions = explosions.count;

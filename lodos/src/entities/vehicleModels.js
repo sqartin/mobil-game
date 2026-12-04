@@ -40,6 +40,11 @@
 //   Textured cars (tools/pack-cars.mjs, type.tex = the car's atlas): everything but the glass is in the detail mesh, which
 //   samples the car atlas (paint mask in its alpha); the wheels share that per-vehicle detail material; paint mesh empty.
 //   VehicleModel.setRider(bool)        stand-in helmeted rider (types with riderGeo: bikes, jet ski) for traffic riders
+//   VehicleModel.breakGlass(x, z, side) → pane | -1, glassBroken (mask), repairGlass()   shot-out windows (combatCabin.js):
+//                                      the glass mesh draws a per-vehicle copy without the broken panes' triangles
+//   VehicleModel.hasGlassMesh (false: glass painted into the texture) + glassHole(x, y, z, nx, ny, nz): crazed bullet
+//                                      hole quads (shared geometry / canvas texture, last 6 kept) for those cars
+//   glassPane(x, z, side, splitZ, midZ) → pane index (0 windscreen, 1 rear, 2/3 left/right front side, 4/5 rear side)
 //   VehicleModel.refreshMaterials()    re-acquire the paint (vehicleModelMaterials setPaintShading changed: potato = Phong)
 //   resetVehicleType(id)               forget the cached type of a def
 //   Custom body styles (not lofted, own generator, same interface): 'tank' → ai/armorModel.js buildTankModel, whose model
@@ -348,6 +353,66 @@ function batchRemove(m) {
 
 // ------------------------------------------------------------------------------------------------ instances
 let instanceSeed = 0;
+// ---- shot-out windows (combatCabin.js): glass panes by triangle — 0 windscreen, 1 rear window, 2 / 3 left / right
+// front side window, 4 / 5 left / right rear side window (+X = left). The split between front and rear side windows
+// is `splitZ` (behind the front seats; -Infinity for two-seaters: one side window per door).
+const PANE_FULL = 0x3f;
+/** Pane of a glass point in model space: side = the hit / triangle faces sideways (else front / back). */
+export function glassPane(x, z, side, splitZ, midZ) {
+  if (side) return (x >= 0 ? 2 : 3) + (z < splitZ ? 2 : 0);
+  return z >= midZ ? 0 : 1;
+}
+const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gc = new THREE.Vector3(), _gn = new THREE.Vector3();
+/** Copy of `src` without the triangles of the broken panes (mask bits); own attributes (never shares GPU buffers). */
+function filterGlass(src, mask, splitZ, midZ) {
+  const P = src.attributes.position, I = src.index;
+  const tris = (I ? I.count : P.count) / 3;
+  const keep = [];
+  for (let t = 0; t < tris; t++) {
+    const a = I ? I.getX(t * 3) : t * 3, b = I ? I.getX(t * 3 + 1) : t * 3 + 1, c = I ? I.getX(t * 3 + 2) : t * 3 + 2;
+    _ga.fromBufferAttribute(P, a); _gb.fromBufferAttribute(P, b); _gc.fromBufferAttribute(P, c);
+    _gn.subVectors(_gb, _ga).cross(_gc.sub(_ga));
+    const cx = (_ga.x * 3 + (_gb.x - _ga.x) + _gc.x) / 3, cz = (_ga.z * 3 + (_gb.z - _ga.z) + _gc.z) / 3;   // _gc is c − a here
+    const pane = glassPane(cx, cz, Math.abs(_gn.x) >= Math.abs(_gn.z), splitZ, midZ);
+    if (!(mask & (1 << pane))) keep.push(a, b, c);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const name in src.attributes) g.setAttribute(name, src.attributes[name].clone());
+  g.setIndex(keep);
+  return g;
+}
+
+// crazed bullet holes on glass painted into a car's texture (no separate glass mesh): one shared quad + canvas texture
+let holeGeo = null, holeMat = null;
+function holeAssets() {
+  if (holeMat) return;
+  holeGeo = new THREE.PlaneGeometry(0.34, 0.34);
+  let map = null;
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    if (g) {
+      g.translate(32, 32);
+      g.strokeStyle = 'rgba(235,240,245,0.85)'; g.lineWidth = 1.2;
+      for (let i = 0; i < 11; i++) {           // radial cracks with a kink
+        const a = i / 11 * Math.PI * 2 + (i % 3) * 0.17, l = 18 + (i * 7) % 13;
+        g.beginPath(); g.moveTo(0, 0);
+        g.lineTo(Math.cos(a) * l * 0.55, Math.sin(a) * l * 0.55);
+        g.lineTo(Math.cos(a + 0.12) * l, Math.sin(a + 0.12) * l); g.stroke();
+      }
+      g.strokeStyle = 'rgba(235,240,245,0.55)';
+      for (const rr of [7, 13]) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }   // concentric rings
+      g.fillStyle = 'rgba(225,232,238,0.7)'; g.beginPath(); g.arc(0, 0, 4.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(8,8,10,0.95)'; g.beginPath(); g.arc(0, 0, 2.2, 0, Math.PI * 2); g.fill();
+      map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
+  holeMat = new THREE.MeshBasicMaterial({ map, color: 0xffffff, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  holeMat.name = 'vehicle-glass-hole';
+}
+const HOLES_MAX = 6;
+const _hz = new THREE.Vector3(0, 0, 1);
+
 const triCountOf = (g) => (g && g.attributes && g.attributes.position ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0);
 const clamp01 = (v) => (v > 0 ? (v < 1 ? v : 1) : 0);
 const vec = (p) => new THREE.Vector3(p.x, p.y, p.z);
@@ -462,11 +527,29 @@ export function buildVehicleModel(def, opts = {}) {
     liftT = t; liftX = p.x; liftZ = p.z;
     lights[LIGHT.lift] = lift;
   };
+  // shot-out windows: glassBase = the (dented) glass, the mesh draws a filtered copy while any pane is broken
+  let glassBase = type.glassGeo, glassCut = null, broken = 0, holes = null, holeN = 0;
+  const seats0 = type.anchors.seats;
+  const splitZ = seats0.length > 2 ? seats0[0].z - 0.45 : -Infinity;
+  let midZ = NaN;
+  const applyGlass = () => {
+    if (glassCut) { glassCut.dispose(); glassCut = null; }
+    if (broken && hasGlass) {
+      if (midZ !== midZ) { const g0 = type.glassGeo; if (!g0.boundingBox) g0.computeBoundingBox(); midZ = (g0.boundingBox.min.z + g0.boundingBox.max.z) / 2; }
+      glassCut = filterGlass(glassBase, broken, splitZ, midZ);
+    }
+    glassMesh.geometry = glassCut || glassBase;
+    glassMesh.visible = lod === 0 && hasGlass && broken !== PANE_FULL;
+  };
   const applyGeo = () => {
-    for (const [mesh, src] of [[paintMesh, type.paintGeo], [glassMesh, type.glassGeo], [detMesh, detSrc]]) {
+    for (const [mesh, src] of [[paintMesh, type.paintGeo], [detMesh, detSrc]]) {
       if (mesh.geometry !== src) mesh.geometry.dispose();
       mesh.geometry = dentLevel && src.attributes.position && src.attributes.position.count ? dentGeometry(src, dentLevel, seed, def) : src;
     }
+    const gsrc = type.glassGeo;
+    if (glassBase !== gsrc) glassBase.dispose();
+    glassBase = dentLevel && gsrc.attributes.position && gsrc.attributes.position.count ? dentGeometry(gsrc, dentLevel, seed, def) : gsrc;
+    applyGlass();
   };
   const applyPaint = () => {
     releasePaint(paintMat);
@@ -500,6 +583,46 @@ export function buildVehicleModel(def, opts = {}) {
       headOn = head > 0.05;
       const showBeam = headOn && lod === 0;
       if (beam.visible !== showBeam) beam.visible = showBeam;
+    },
+    /**
+     * Shoot out the glass pane at model-space point (x, z) (side = the bullet came through a side face). Returns the
+     * pane index (see glassPane) when it was intact, else -1. Panes stay broken until repairGlass().
+     */
+    breakGlass(x, z, side) {
+      if (disposed) return -1;
+      if (midZ !== midZ) {
+        if (hasGlass) { const g0 = type.glassGeo; if (!g0.boundingBox) g0.computeBoundingBox(); midZ = (g0.boundingBox.min.z + g0.boundingBox.max.z) / 2; }
+        else midZ = seats0.length ? seats0[0].z : 0;
+      }
+      const pane = glassPane(x, z, side, splitZ, midZ);
+      if (broken & (1 << pane)) return -1;
+      broken |= 1 << pane;
+      if (hasGlass) applyGlass();
+      return pane;
+    },
+    /** Bit mask of the shot-out panes (0 = all intact). */
+    get glassBroken() { return broken; },
+    /** false: the glass is painted into the texture (glassHole marks hits instead of dropping panes). */
+    hasGlassMesh: hasGlass,
+    /** Crazed bullet hole at a model-space point on a face with model-space normal (nx, ny, nz); last HOLES_MAX kept. */
+    glassHole(x, y, z, nx, ny, nz) {
+      if (disposed) return;
+      holeAssets();
+      if (!holes) { holes = new THREE.Group(); holes.name = 'glass-holes'; holes.visible = lod === 0; group.add(holes); }
+      let m;
+      if (holes.children.length < HOLES_MAX) { m = new THREE.Mesh(holeGeo, holeMat); m.renderOrder = 3; holes.add(m); }
+      else { m = holes.children[holeN % HOLES_MAX]; }
+      holeN++;
+      _gn.set(nx, ny, nz); if (_gn.lengthSq() < 1e-6) _gn.set(0, 0, 1); _gn.normalize();
+      m.quaternion.setFromUnitVectors(_hz, _gn);
+      m.rotateZ(holeN * 1.7);
+      m.position.set(x + _gn.x * 0.012, y + _gn.y * 0.012, z + _gn.z * 0.012);
+    },
+    repairGlass() {
+      if (disposed) return;
+      if (holes) { group.remove(holes); holes = null; holeN = 0; }
+      if (!broken) return;
+      broken = 0; if (hasGlass) applyGlass();
     },
     /** Show / hide the stand-in rider (types with riderGeo only). */
     setRider(on) {
@@ -549,7 +672,8 @@ export function buildVehicleModel(def, opts = {}) {
       if (disposed || level === lod) return;
       lod = level; model.lod = level;
       const near = level === 0;
-      paintMesh.visible = near && hasPaint; glassMesh.visible = near && hasGlass; detMesh.visible = near;
+      paintMesh.visible = near && hasPaint; glassMesh.visible = near && hasGlass && broken !== PANE_FULL; detMesh.visible = near;
+      if (holes) holes.visible = near;
       for (let i = 0; i < wheelMeshes.length; i++) wheelMeshes[i].visible = near;
       farMesh.visible = level === 1;
       if (level === 2) batchAdd(lod2); else batchRemove(lod2);
@@ -563,6 +687,7 @@ export function buildVehicleModel(def, opts = {}) {
       disposed = true;
       batchRemove(lod2); batchRemove(blobB);
       if (dentLevel) { dentLevel = 0; applyGeo(); }
+      if (glassCut) { glassCut.dispose(); glassCut = null; }
       releasePaint(paintMat);
       detMat.dispose();
       freePlate(plateSlot);
