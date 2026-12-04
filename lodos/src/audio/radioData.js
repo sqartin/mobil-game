@@ -248,6 +248,7 @@ export const WANTED_PHRASE = [
   'Şehirde büyük bir kovalamaca var! Sirenler bizim davulu bastırıyor.',
   'Helikopterler havada, barikatlar kuruldu. Kimse bu kadar dikkat çekmemişti!',
   'Haber merkezimize göre şehirde olağanüstü bir takip var. Ordu bile alarmda. Lütfen sakin olun!',
+  'Son dakika: şehirde olağanüstü hal! Tüm özel harekat birlikleri tek bir kişinin peşinde. Evlerinizden çıkmayın!',
 ];
 
 /** Invented titles / artists for the procedural songs (by music.js style). */

@@ -187,7 +187,7 @@ export function createRadio(game, host) {
       return d && d.name ? d.name : 'şehir merkezi';
     } catch (err) { return 'şehir merkezi'; }
   }
-  const wantedLevel = () => { try { return clamp(Math.round(num(game.wanted && game.wanted.level, 0)), 0, 5); } catch (err) { return 0; } };
+  const wantedLevel = () => { try { return clamp(Math.round(num(game.wanted && game.wanted.level, 0)), 0, 6); } catch (err) { return 0; } };
   function clockText() {
     let h = num(game.sky && game.sky.timeOfDay, 12);
     h = ((h % 24) + 24) % 24;

@@ -52,15 +52,15 @@ import { PRESETS } from '../entities/characterModel.js';
 import { createHeli, createHeliLight, prewarmHeli } from './heli.js';
 import { createTankRig, shield, unshield, armorExplode } from './armor.js';
 
-const CAR_CAP = [1, 1, 2, 3, 4, 6];            // by level (index 0 = ambient patrol); level 5 includes heli + tank
-const FOOT_CAP = [0, 1, 2, 2, 2, 2];           // extra foot officers while the player is on foot
-const SPAWN_GAP = [0, 4.5, 3.5, 2.8, 2.2, 1.6];
-const AGGRESSION = [0, 0.3, 0.45, 0.65, 0.8, 1];
-const CHASE_SPEED = [12, 24, 28, 32, 36, 40];
-const ACCURACY = [0.3, 0.3, 0.35, 0.45, 0.55, 0.65];
-const SUV_SHARE = [0, 0, 0, 0, 0.55, 0.5];      // 'police_suv'
-const SWAT_SHARE = [0, 0, 0, 0.4, 0.45, 0.4];    // 'swat' armoured van with 4 special-forces officers
-const SWAT_VANS = [0, 0, 0, 1, 2, 2];
+const CAR_CAP = [1, 1, 2, 3, 4, 6, 8];         // by level (index 0 = ambient patrol); level 5+ includes heli + tank
+const FOOT_CAP = [0, 1, 2, 2, 2, 2, 3];           // extra foot officers while the player is on foot
+const SPAWN_GAP = [0, 4.5, 3.5, 2.8, 2.2, 1.6, 1.15];
+const AGGRESSION = [0, 0.3, 0.45, 0.65, 0.8, 1, 1];
+const CHASE_SPEED = [12, 24, 28, 32, 36, 40, 44];
+const ACCURACY = [0.3, 0.3, 0.35, 0.45, 0.55, 0.65, 0.72];
+const SUV_SHARE = [0, 0, 0, 0, 0.55, 0.5, 0.4];      // 'police_suv'
+const SWAT_SHARE = [0, 0, 0, 0.4, 0.45, 0.4, 0.55];    // 'swat' armoured van with 4 special-forces officers
+const SWAT_VANS = [0, 0, 0, 1, 2, 2, 3];
 const AMBIENT_CAR_GAP = [35, 75], AMBIENT_FOOT_GAP = [30, 70];
 const STUCK_RESPAWN = 9, HELI_DELAY = 3, HELI_RESPAWN = 35, TANK_DELAY = 6, TANK_RESPAWN = 45;
 const TANK_COLOR = 0x2c3542, SWAT_COLOR = 0x1d2a44, TANK_HEALTH = 4000;
@@ -106,7 +106,7 @@ export function createPolice(game) {
   let stillT = 0, arrestT = 0, held = false, lastLevel = 0, hadHostile = false, reacting = false;
 
   // ------------------------------------------------------------------ helpers
-  const level = () => { const w = game.wanted; return real(w) ? Math.max(0, Math.min(5, num(w.level) | 0)) : 0; };
+  const level = () => { const w = game.wanted; return real(w) ? Math.max(0, Math.min(6, num(w.level) | 0)) : 0; };
   const wstate = () => (real(game.wanted) ? game.wanted.state : 'none');
   const sinceShot = () => (real(game.wanted) ? num(game.wanted.timeSinceShot, 999) : 999);
   /** The player is known to be violent (or just fired): officers shoot instead of arresting. */
@@ -130,7 +130,7 @@ export function createPolice(game) {
     const q = game.quality || {};
     const l = level();
     const carMax = Math.max(2, Math.min(7, Math.round(num(q.trafficMax, 10) * 0.5)));
-    caps.cars = Math.min(CAR_CAP[l], l >= 5 ? Math.max(3, carMax) : carMax);
+    caps.cars = Math.min(CAR_CAP[l], l >= 6 ? Math.max(4, carMax + 1) : l >= 5 ? Math.max(3, carMax) : carMax);
     caps.hard = Math.max(carMax, caps.cars) + 1;
     caps.officers = Math.max(4, Math.min(14, Math.round(num(q.pedsMax, 10)) + 2));
     return caps;

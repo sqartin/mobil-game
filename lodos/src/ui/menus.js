@@ -710,7 +710,7 @@ export function createMenus(game, layer, deps) {
     if (cur) { const r = h('div', 'lm-side-row'); r.appendChild(h('small', null, 'Görev')); r.appendChild(h('b', null, cur)); el.appendChild(r); }
     if (money !== null) { const r = h('div', 'lm-side-row'); r.appendChild(h('small', null, 'Nakit')); r.appendChild(h('b', 'money', formatMoney(money))); el.appendChild(r); }
     const w = game.wanted, lvl = w && typeof w.level === 'number' ? Math.round(w.level) : 0;
-    if (lvl > 0) { const r = h('div', 'lm-side-row'); r.appendChild(h('small', null, 'Aranma')); r.appendChild(h('b', 'wanted', '★'.repeat(Math.min(5, lvl)))); el.appendChild(r); }
+    if (lvl > 0) { const r = h('div', 'lm-side-row'); r.appendChild(h('small', null, 'Aranma')); r.appendChild(h('b', 'wanted', '★'.repeat(Math.min(6, lvl)))); el.appendChild(r); }
     return el;
   }
 

@@ -15,7 +15,7 @@ import { createMinimap } from './minimap.js';
 import { createRadioHud } from './hudRadio.js';
 import { h, frag, num, str, sfx, setClass, Txt, ICONS, WEAPON_ICONS, NOTE_ICONS, STAR_SVG, keyHint } from './uiDom.js';
 
-const STARS = 5;
+const STARS = 6;
 const NOTES_MAX = 3, NOTES_MAX_TOUCH = 2;
 const SEGMENTS = 24;
 

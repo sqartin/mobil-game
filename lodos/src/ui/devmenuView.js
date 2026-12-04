@@ -102,7 +102,7 @@ export function createDevMenuView(game, dev, { VEHICLE_DEFS, VEHICLE_IDS }) {
       <div class="dv-row">${btn('fit', 'Şişman', 'data-v="fat"')}${btn('fit', 'Kaslı', 'data-v="muscle"')}${btn('fit', 'Zayıf', 'data-v="thin"')}${btn('gym', 'Spor salonuna git', '', 'sun')}</div>
     </section>
     <section data-sec="polis"><h3>Polis</h3>
-      <div class="dv-row">${btn('wanted', 'Yıldızları sil', 'data-v="0"')}${[1, 2, 3, 4, 5].map((n) => btn('wanted', '★'.repeat(n), `data-v="${n}"`, 'dv-star')).join('')}</div>
+      <div class="dv-row">${btn('wanted', 'Yıldızları sil', 'data-v="0"')}${[1, 2, 3, 4, 5, 6].map((n) => btn('wanted', '★'.repeat(n), `data-v="${n}"`, 'dv-star')).join('')}</div>
       ${tog('policeOff', 'Polisi kapat')}
     </section>
     <section data-sec="arac"><h3>Araç</h3>

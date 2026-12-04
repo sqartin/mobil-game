@@ -1,12 +1,13 @@
 // wanted — the heat / wanted-level model. See ARCHITECTURE.md ("wanted").
-// Crimes add heat; heat thresholds give the level 0..5. A crime only counts when somebody saw or heard it:
+// Crimes add heat; heat thresholds give the level 0..6 (MAX_LEVEL). A crime only counts when somebody saw or heard it:
 //   · a cop (patrols included) within sight (COP_SIGHT m with line of sight, or earshot) → counts at once, double;
 //   · a civilian witness phones the police: after REPORT_DELAY s the crime is reported (stars + last known position)
 //     unless the witness is killed or scared off first (the player walks up to them with a gun drawn, or hurts them).
 //     While the police are already in pursuit, civilian-witnessed crimes count at once.
 //   · attacks on the police themselves always count.
 // Each crime kind has a `cap`: the highest level it can push the heat to on its own (gunfire → 3, a cop killed → 5 …),
-// so 5 stars need severe crimes (killing several cops, blowing things up, downing the helicopter).
+// so 5 stars need severe crimes (killing several cops, blowing things up, downing the helicopter) and the 6th star a
+// massacre of police (many cop kills, helicopter / armour destroyed: only those crimes reach it).
 // Pursuit escalation: every ESCALATE[level] s of continued pursuit (cops see the player) the level rises by one, up to 4.
 // While a cop sees the player (or is very close) the state is 'pursuit'; out of sight it turns to 'search', a
 // timer scaled by the level runs down and the level clears. Being spotted again returns to 'pursuit'.
@@ -51,11 +52,13 @@
 // ('tension' while searched), the previous score cue is restored afterwards.
 import * as THREE from 'three';
 
-export const THRESHOLDS = Object.freeze([0, 10, 30, 60, 100, 150]);
+/** Highest wanted level (stars). */
+export const MAX_LEVEL = 6;
+export const THRESHOLDS = Object.freeze([0, 10, 30, 60, 100, 150, 230]);
 /** Seconds out of sight until the level clears, by level. */
-export const SEARCH_TIME = Object.freeze([0, 20, 26, 34, 44, 55]);
+export const SEARCH_TIME = Object.freeze([0, 20, 26, 34, 44, 55, 70]);
 /** Seconds of continued pursuit before the level steps up by one (index = current level; 0 = never). */
-export const ESCALATE = Object.freeze([0, 60, 70, 80, 0, 0]);
+export const ESCALATE = Object.freeze([0, 60, 70, 80, 0, 0, 0]);
 /** A civilian witness needs this long (random in the range) to call the police. */
 export const REPORT_DELAY = Object.freeze([3, 6.5]);
 /** Cops notice crimes this far away when they have a line of sight. */
@@ -74,10 +77,10 @@ export const CRIME = Object.freeze({
   copAssault:     { points: 12, radius: 0,  cooldown: 0.6,  min: 1, cap: 4 },
   copRam:         { points: 8,  radius: 0,  cooldown: 2,    min: 1, cap: 4 },
   copCarShot:     { points: 5,  radius: 0,  cooldown: 0.6,  min: 1, cap: 4 },
-  copKill:        { points: 35, radius: 0,  cooldown: 0,    min: 2, cap: 5 },
+  copKill:        { points: 35, radius: 0,  cooldown: 0,    min: 2, cap: 6 },
   copCarTheft:    { points: 25, radius: 0,  cooldown: 0,    min: 2, cap: 4 },
-  copAirDown:     { points: 80, radius: 0,  cooldown: 0,    min: 4, cap: 5 },     // police helicopter shot down
-  armorDown:      { points: 60, radius: 0,  cooldown: 0,    min: 4, cap: 5 },     // police armour destroyed
+  copAirDown:     { points: 80, radius: 0,  cooldown: 0,    min: 4, cap: 6 },     // police helicopter shot down
+  armorDown:      { points: 60, radius: 0,  cooldown: 0,    min: 4, cap: 6 },     // police armour destroyed
 });
 /** Crimes the police answer with gunfire (the rest: chase + arrest unless the player resists). */
 export const VIOLENT = Object.freeze({
@@ -106,10 +109,10 @@ export function createWanted(game) {
   const evEsc = { level: 0 };
   const reports = [];                 // live pending calls (pooled objects below)
   const reportPool = [];
-  for (let i = 0; i < MAX_REPORTS; i++) reportPool.push({ witness: null, kind: '', points: 0, min: 0, cap: 5, t: 0, delay: 0, violent: false, position: new THREE.Vector3() });
+  for (let i = 0; i < MAX_REPORTS; i++) reportPool.push({ witness: null, kind: '', points: 0, min: 0, cap: MAX_LEVEL, t: 0, delay: 0, violent: false, position: new THREE.Vector3() });
   let lastWitness = null, pursuitT = 0, notifyT = 0;
 
-  let heat = 0, level = 0, state = 'none', maxLevel = 5;
+  let heat = 0, level = 0, state = 'none', maxLevel = MAX_LEVEL;
   let locked = false, suppressed = false;
   let holdLvl = 0, holdT = 0;          // minimum-level floor (holdMin)
   let seen = false, sinceSeen = 0, searchT = 0, searchDur = 0;
@@ -306,8 +309,8 @@ export function createWanted(game) {
   function add(points, reason, opts) {
     points = num(points);
     if (points <= 0 || ((suppressed || locked) && !(opts && opts.force))) return false;
-    const cap = opts && opts.cap >= 1 && opts.cap < 5 ? opts.cap : 5;
-    const room = cap < 5 ? Math.max(heat, THRESHOLDS[cap + 1] - 0.5) : THRESHOLDS[5] + 40;
+    const cap = opts && opts.cap >= 1 && opts.cap < MAX_LEVEL ? opts.cap : MAX_LEVEL;
+    const room = cap < MAX_LEVEL ? Math.max(heat, THRESHOLDS[cap + 1] - 0.5) : THRESHOLDS[MAX_LEVEL] + 40;
     heat = Math.min(room, heat + points);
     const minLevel = opts && opts.min ? opts.min : 0;
     let next = Math.max(levelForHeat(heat), minLevel, level);
@@ -352,7 +355,7 @@ export function createWanted(game) {
     evCrime.witness = null;
     return ok;
   }
-  const _opts = { position: null, min: 0, cap: 5, force: false };
+  const _opts = { position: null, min: 0, cap: MAX_LEVEL, force: false };
   const _copts = { position: null, victim: null, always: false, reporter: null, violent: undefined };
   function commit(kind, position, victim, always, reporter, viol) {
     _copts.position = position || null; _copts.victim = victim || null; _copts.always = !!always; _copts.reporter = reporter || null;
@@ -472,7 +475,7 @@ export function createWanted(game) {
     get locked() { return locked; },
     get maxLevel() { return maxLevel; },
     set maxLevel(v) {
-      maxLevel = Math.max(0, Math.min(5, Math.round(num(v, 5))));
+      maxLevel = Math.max(0, Math.min(MAX_LEVEL, Math.round(num(v, MAX_LEVEL))));
       if (level > maxLevel) { heat = Math.min(heat, THRESHOLDS[maxLevel]); applyLevel(maxLevel, true); }
     },
     get suppressed() { return suppressed; },
@@ -500,7 +503,7 @@ export function createWanted(game) {
     add, crime,
     clear() { if (level !== 0) applyLevel(0, false); else { heat = 0; setState('none'); } },
     holdMin(n, seconds) {
-      n = Math.max(0, Math.min(5, Math.round(num(n))));
+      n = Math.max(0, Math.min(MAX_LEVEL, Math.round(num(n))));
       const s = Math.max(0, num(seconds));
       if (n <= 0 || s <= 0) { holdLvl = 0; holdT = 0; return; }
       if (n > holdLvl || holdT <= 0) holdLvl = n;
