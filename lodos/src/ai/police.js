@@ -333,7 +333,7 @@ export function createPolice(game) {
     while (corpses.length) removeNpc(corpses.pop().npc);
     arrestT = 0; held = false; stillT = 0; spawnT = 2; blockT = 10; ambientT = 8 + rnd() * 10; failStreak = 0; cursor = 0;
     ambientFootT = 12 + rnd() * 15; heliT = HELI_DELAY; tankT = TANK_DELAY;
-    if (heliLight) heliLight.visible = false;
+    if (heliLight) heliLight.intensity = 0;
   }
   function abandonVehicle(u) {
     const v = u.vehicle;
@@ -1122,7 +1122,7 @@ export function createPolice(game) {
           } catch (err) { game._report && game._report('police', 'prewarmChars', err); }
         }
       }
-      if (num(game.quality && game.quality.dynamicLights, 1) >= 3) {
+      {      // every quality: the beam really lights the player, cars and walls (one spot light; cost not measurable on potato)
         try { heliLight = createHeliLight(game); } catch (err) { heliLight = null; }
       }
       on('vehicle:destroyed', (e) => {

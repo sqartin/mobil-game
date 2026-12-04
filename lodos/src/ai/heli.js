@@ -123,14 +123,9 @@ export function prewarmHeli() {
   const textGeo = merge(text);
   // searchlight cone (apex at y = 0, opening downwards to y = −1, radius 1) and ground pool
   const coneGeo = new THREE.CylinderGeometry(0.02, 1, 1, 20, 1, true).translate(0, -0.5, 0);
-  const coneTex = gradientTexture(4, 128, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(255,246,220,1)'); gr.addColorStop(0.5, 'rgba(160,150,130,1)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  });
   const poolTex = gradientTexture(64, 64, (g, w, h) => {
     const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    gr.addColorStop(0, 'rgba(255,248,225,1)'); gr.addColorStop(0.6, 'rgba(200,190,160,0.8)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, 'rgba(255,248,225,1)'); gr.addColorStop(0.35, 'rgba(225,215,190,0.75)'); gr.addColorStop(0.7, 'rgba(120,112,95,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   });
   const poolGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -143,17 +138,31 @@ export function prewarmHeli() {
     navMat: new THREE.MeshBasicMaterial({ vertexColors: true }),
     strobeMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     textMat: new THREE.MeshBasicMaterial({ map: textTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, color: 0xffffff }),
-    coneMat: new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffffff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-    poolMat: new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: false }),
+    // soft volumetric beam: bright at the lamp, gone well before the ground, and faded where the wall is seen edge-on
+    // (an additive double-sided cylinder otherwise draws a hard bright ring/wall around whatever stands in the pool)
+    coneMat: new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xfff2d8) }, uOpacity: { value: 0.22 } },
+      vertexShader: `varying float vAlong; varying vec3 vN; varying vec3 vV;
+        void main() { vAlong = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vAlong; varying vec3 vN; varying vec3 vV;
+        void main() {
+          float f = abs(dot(normalize(vN), normalize(vV)));
+          float a = smoothstep(0.0, 0.6, vAlong) * (0.25 + 0.75 * vAlong) * f * f * uOpacity;
+          gl_FragColor = vec4(uColor * a, 1.0);
+        }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    }),
+    poolMat: new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
   };
   if (!textTex) S.textMat.visible = false;
   return S;
 }
 
-/** One shared SpotLight for helicopter searchlights (only on quality with ≥ 3 dynamic lights). */
+/** One shared SpotLight for helicopter searchlights. It stays visible (intensity 0 when unused) so switching the beam
+ *  on/off never changes the scene's light count, which would recompile every lit material (a hitch). */
 export function createHeliLight(game) {
   const l = new THREE.SpotLight(0xfff2d8, 0, 160, 0.2, 0.55, 1.6);
-  l.castShadow = false; l.visible = false;
+  l.castShadow = false; l.visible = true; l.intensity = 0;
   game.scene.add(l); game.scene.add(l.target);
   return l;
 }
@@ -190,6 +199,9 @@ export function createHeli(game, o = {}) {
   const velocity = new THREE.Vector3();
   const goal = new THREE.Vector3(x0, 0, z0);
   const light = o.light || null;
+  // with the real SpotLight the ground pool is only a faint glow on top (the light itself lights ground, player, cars);
+  // without it (potato) the pool is smaller and dimmer so the player doesn't read as a black cut-out on a bright disc
+  s.poolMat.opacity = light ? 0.18 : 0.32;
 
   // physics proxy (bullets / blasts)
   let body = null;
@@ -279,7 +291,7 @@ export function createHeli(game, o = {}) {
     if (snd) { snd.stop(0.4); snd = null; }
     tilt.rotation.z = 0.5; tilt.rotation.x = 0.15;
     strobe.visible = false; navMesh.visible = false; cone.visible = false; pool.visible = false;
-    if (light) light.visible = false;
+    if (light) light.intensity = 0;
   }
 
   function probe() {
@@ -387,8 +399,7 @@ export function createHeli(game, o = {}) {
     strobe.visible = (t % 1.1) < 0.08;
     const on = night > 0.3 && heli.state === 'fly';
     cone.visible = on; pool.visible = on;
-    if (light) light.visible = on;
-    if (!on) return;
+    if (!on) { if (light) light.intensity = 0; return; }
     const aim = heli.mode === 'follow' && pp ? pp : goal;
     _a.set(0, -1.15, 1.9).applyAxisAngle(_b.set(0, 1, 0), heli.yaw).add(position);   // lamp under the nose
     const gy = heli.mode === 'follow' && pp ? num(pp.y) : ground(aim.x, aim.z);
@@ -400,11 +411,11 @@ export function createHeli(game, o = {}) {
     cone.quaternion.setFromUnitVectors(DOWN, _dir);
     const r = Math.tan(0.16) * L;
     cone.scale.set(r, L, r);
-    pool.position.set(_w.x, gy + 0.08, _w.z);
-    pool.scale.set(r * 1.3, 1, r * 1.3);
+    pool.position.set(_w.x, gy + 0.03, _w.z);
+    pool.scale.set(r * 1.05, 1, r * 1.05);
     if (light) {
       light.position.copy(_a); light.target.position.copy(_w); light.target.updateMatrixWorld();
-      light.intensity = 9000 * night;
+      light.intensity = 3200 * night;
     }
   }
 
@@ -471,7 +482,7 @@ export function createHeli(game, o = {}) {
     if (fire) { fire.stop(); fire = null; }
     if (body && ph && body.world) ph.removeBody(body);
     if (inv && typeof inv.dispose === 'function') { try { inv.dispose(); } catch (err) { /* ignore */ } }
-    if (light) light.visible = false;
+    if (light) light.intensity = 0;
     for (const m of [group, cone, pool]) if (m.parent) m.parent.remove(m);
     heli.state = 'done';
   }
