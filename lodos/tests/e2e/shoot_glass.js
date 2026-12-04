@@ -180,13 +180,13 @@ const camOn = (v, side = 1) => {
   await sleep(500);
   await shot('D_lock');
   hits.length = 0;
-  for (let i = 0; i < 6 && n.character.alive; i++) { fireN = 1; await sleep(450); }
+  for (let i = 0; i < 14 && n.character.alive; i++) { fireN = 1; await sleep(450); }
   const hh = hits.filter((h) => h.target === n.character);
   r.D.hits = hh.length; r.D.heads = hh.filter((h) => h.head).length; r.D.dead = !n.character.alive; r.D.slumped = !!n.character.slumped;
   inp.down = down0; inp.pressed = pressed0;
   await sleep(300); await shot('D_after');
   assert(r.D.locked, 'aim assist locks the police driver through the glass ' + JSON.stringify(r.D));
-  assert(r.D.heads > 0, 'player shots hit the locked driver\'s head ' + JSON.stringify(r.D));
+  assert(r.D.hits > 0 && r.D.dead, 'player shots through the glass kill the locked driver (medium: chest) ' + JSON.stringify(r.D));
   game.wanted.lock(false); game.wanted.setLevel(0); game.wanted.suppressed = true;
   n.remove(); V.despawn(v);
 }

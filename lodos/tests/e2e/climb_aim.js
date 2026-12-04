@@ -52,7 +52,8 @@ await touch([{ id: 3, x: 420, y: 60 }], 'start'); await sleep(80); await touch([
 await sleep(1000);
 r.climb2 = { auto, y: +pl.position.y.toFixed(2) };
 assert(auto && pl.position.y > -0.2, 'swimming into the quay climbs out automatically');
-// ---- aim assist on land (touch)
+// ---- aim assist on land (touch) — 'high' (targets 12–14° off centre; 'medium' is deliberately narrower and goes for the chest)
+game.setSetting ? game.setSetting('aimAssist', 'high') : (game.settings.aimAssist = 'high');
 const base = pl.position.clone(), yaw = game.cameraRig.yaw;
 const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
 const at = (d, s) => [base.x + fx * d + rx * s, base.y, base.z + fz * d + rz * s];

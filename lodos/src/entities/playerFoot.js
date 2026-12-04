@@ -34,7 +34,8 @@
 // civilians. The camera view is eased onto the locked head (fast snap, then tracking; never an instant jump), so
 // the crosshair sits on it; the bracket closes on the head with a pip once the view is on it ("hard" lock). A swipe
 // (look input) switches to the next target on that side; dragging the view far off breaks the lock; when the target
-// dies the next one is locked at once. Shots go at the locked head (first shot after a pause exactly). Sniper scope:
+// dies the next one is locked at once. Shots follow the lock only while the crosshair is near it (ASSIST.shot); the
+// pull and the shots go for the head only on 'high' (chest otherwise). Sniper scope:
 // a narrow cone, a slow pull that the player's own look input always overrides (fine aim), shots along the reticle.
 // Targeting: on every shot the locked head, else the screen-centre ray picks the target — a living character under the crosshair, else the
 // closest one whose head / chest lies inside a cone around the ray (generous on touch / gamepad / with autoAim,
@@ -84,11 +85,13 @@ const ATTACKER_MEMORY = 8;                  // s a character that hurt the playe
 //   cone  × the lock cone · rate × the camera pull · pick = target-pick cone (rad) · hip = lock while hip-firing too ·
 //   any  = may lock / magnet onto bystanders (civilians, police while not wanted) — below 'high' only hostiles and
 //          recent attackers are picked automatically; anyone else only when the crosshair is right on them
+//   shot = bullets follow the lock only while the crosshair is this close to it (rad); head = the pull / bullets go for
+//          the head (only 'high' — otherwise the chest, a headshot needs your own aim)
 const ASSIST = {
-  off:    { cone: 0,    rate: 0,    pick: 0.032, hip: false, any: false },
-  low:    { cone: 0.32, rate: 0.35, pick: 0.045, hip: false, any: false },
-  medium: { cone: 0.6,  rate: 0.7,  pick: 0.07,  hip: true,  any: false },
-  high:   { cone: 1,    rate: 1,    pick: 0.1,   hip: true,  any: true },
+  off:    { cone: 0,    rate: 0,    pick: 0.032, hip: false, any: false, shot: 0,    head: false },
+  low:    { cone: 0.18, rate: 0.2,  pick: 0.036, hip: false, any: false, shot: 0.05, head: false },
+  medium: { cone: 0.35, rate: 0.4,  pick: 0.05,  hip: false, any: false, shot: 0.09, head: false },
+  high:   { cone: 0.75, rate: 0.75, pick: 0.08,  hip: true,  any: true,  shot: 0.2,  head: true },
 };
 
 const num = (v, d = 0) => (typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity ? v : d);
@@ -437,14 +440,14 @@ export function createFootControl(game, player, state) {
       // right after a kill the next hostile is searched in the full ('high') cone, so the fight flows on; bystanders
       // still need the crosshair on them below 'high' (autoPickable)
       const afterKill = A.cone > 0 && game.time.elapsed - lastDeadT < 1.2;
-      const c2 = afterKill ? Math.max(cone, cone / A.cone) : cone;
+      const c2 = afterKill ? cone * 1.6 : cone;
       if (lockT <= 0) { lockT = LOCK_REFRESH; lock = bestLock(ch, r, c2, lastDead, 0); lockAge = 0; lockErr = 1; losT = 0.15; }
     }
     if (!lock) { lockErr = 1; return; }
     lockAge += dt;
     // ease the view so the crosshair sits on the head: fast at first, gentle tracking after; the player's own look
     // input (fine aim, scope) wins over the pull
-    headOf(lock, _h);
+    if (A.head || lock.vehicle) headOf(lock, _h); else chestOf(lock, _h);   // seated: only the head shows above the door
     const cam = game.camera.position;
     const dx = _h.x - cam.x, dy = _h.y - cam.y, dz = _h.z - cam.z, flat = Math.hypot(dx, dz) || 1e-3;
     const wantYaw = Math.atan2(dx, dz), wantPitch = Math.atan2(dy, flat);
@@ -664,7 +667,8 @@ export function createFootControl(game, player, state) {
           const hit = centreRay(ch, range);
           const scope = scopeWeapon && scoped;
           const proj = !!(W && W.projectile);
-          const t = scope ? null : (lock && isTargetable(lock) ? lock : pickTarget(ch, range, cone, hit));
+          const A = assist();
+          const t = scope ? null : (lock && isTargetable(lock) && lockErr <= A.shot ? lock : pickTarget(ch, range, cone, hit));
           let lead = null;
           if (proj) {
             lead = t;
@@ -678,8 +682,10 @@ export function createFootControl(game, player, state) {
           } else if (t && scopeWeapon) {
             chestOf(t, _tgt);                                               // hip-fired sniper: centre mass, full spread
             _d.subVectors(_tgt, _o);
+          } else if (t && !A.head && hit && hit.entity === t) {
+            _d.subVectors(hit.point, _o);                                   // crosshair right on them: where you aimed (head = headshot)
           } else if (t) {
-            headOf(t, _tgt);
+            if (A.head || t.vehicle) headOf(t, _tgt); else chestOf(t, _tgt); // assist below 'high' goes for the chest (seated: head)
             _d.subVectors(_tgt, _o);
             if (now - lastShot >= FIRST_SHOT) fireOpts.spreadMul = 0;       // the first bullet goes where you looked
           } else if (scope) {
