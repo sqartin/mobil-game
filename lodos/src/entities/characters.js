@@ -11,7 +11,10 @@
 //              seaLevel, waterColumn(x, z) → sea depth over the terrain (decks ignored), findShore(x, z, outV3) → bool,
 //              splash(character, strength, x?, z?), vehicleOver(x, y, z) → bool
 //              vehicleOverlap(x, footY, z, standOnBody?, ignoreVehicle?, out) → bool  (wave 3) a character at that feet point is
-//              inside a vehicle hull; out { nx, nz, pen, vx, vz, vehicle } = push-out to the nearest free side
+//              inside a vehicle hull; out { nx, nz, pen, vx, vz, vehicle, roof, ry } = push-out to the nearest free side
+//              (roof = every side blocked, ry = the roof height)
+//              vehicleOverlapSeg(ax, az, bx, bz, footY, ignore?, out, maxSpeed?) → bool  the same for a lying body (ground
+//              segment a → b) under the hull of a vehicle slower than maxSpeed; insideHull(body, x, y, z) → bool
 //              pushOut (bool, default true; false = old behaviour, A/B tests)
 //   Animation LOD also skips characters (> 20 m) that game.culling hid as occluded on the previous frame.
 //   Distances come from game.lod (core/lod.js) when present: hidden beyond lod.charHideDist(), animation at ~4 Hz
@@ -77,10 +80,18 @@
 //   pose has fully blended in (killed off-screen / far away, then seen).
 // Vehicle hulls (wave 3): a standing character never stays inside / under a vehicle hull (vehicleOverlap: footprint
 //   def.length × width, height from the body AABB; not boats, not the vehicle stood on): it is pushed out sideways to the
-//   nearest free side (≤ 8 m/s); a knocked-down character with a car parked on top slides out from under it as soon as
-//   the knock-down time is over and then gets up; exitVehicle() never places the character inside another hull (doors,
-//   doors 1.3 m further out, behind, in front, then the roof). Seated characters stow hand-held weapons (hidden, shown
-//   again on exit) so no barrel pokes through the bodywork.
+//   nearest free side (≤ 8 m/s). An exit counts only when it is free: no wall / prop / car between the hull and the spot
+//   (knee and chest rays), a floor within −0.8..+0.6 m (never off a bridge / quay / pier), no deep water, not inside
+//   another car; with every side blocked the character climbs onto the roof. A vehicle hull part below the body's centre
+//   (floor pan, bumper box) is never the floor of a character inside / under that hull (it would exempt the car from the
+//   push-out and the hover spring would lift the car). Far-LOD characters without a body are pushed out the same way.
+//   Lying bodies (vehicleOverlapSeg, feet → head): a car stopped / creeping (≤ OUT_SLOW) over a downed or dead body —
+//   ragdoll or settled corpse — slides it out to the nearest free side right away; a moving car rolls over it (run-over);
+//   a living character whose knock-down time ran out also slides out from under a moving one before getting up. Vehicle
+//   hits knock the body aside, off the car's line of travel (it no longer collides with vehicles once down, so thrown
+//   straight ahead it was overrun and ended under the braking car). exitVehicle() never places the character inside
+//   another hull (doors, doors 1.3 m further out, behind, in front, then the roof). Seated characters stow hand-held
+//   weapons (hidden, shown again on exit) so no barrel pokes through the bodywork.
 // Seating: vehicle.seatPosition(i) is the seat cushion; vehicle.seatHeadroom(i) (optional) the free height above it.
 //   The seated character sinks into the cushion, reclines and as a last resort scales down so the head stays under
 //   the roof; vehicle.hideOccupants (tank) hides the model while seated.
@@ -106,6 +117,7 @@ const JUMP_V = Math.sqrt(2 * GRAVITY * 1.05);
 const TURN_LAMBDA = 16, TURN_MAX = 12;
 const SEAT_DROP = 0.86;          // hips above the group origin when seated
 const BAIL_SPEED = 8, KNOCK_SPEED = 1.5, FALL_SAFE = 4;
+const OUT_SLOW = 1.5;            // m/s: a vehicle slower than this over a lying body (alive or dead) — it slides out from under it
 const SWIM_DEPTH = 1.15;         // water column (m) where swimming starts
 const SWIM_EXIT = 0.95;          // ...and ends (the sea bed is within reach again)
 const SWIM_FEET = 1.3;           // feet below the sea surface while floating
@@ -137,7 +149,7 @@ let _skinNear2 = 1600, _skinned = 0, _skinOn = true; // squared realistic-skin d
 let _full2 = 625, _half2 = 3600; // (wave 3 perf) full-rate / half-rate animation radii² — 14 m / 40 m on potato + low
 let _freeze2 = Infinity; // squared distance beyond which far characters animate at ~4 Hz (game.lod.charFreezeDist())
 const _fallInfo = { type: 'fall' }, _killInfo = { type: 'fall' };
-const _po = { nx: 0, nz: 0, pen: 0, vx: 0, vz: 0, vehicle: null };   // vehicleOverlap result
+const _po = { nx: 0, nz: 0, pen: 0, vx: 0, vz: 0, vehicle: null, roof: false, ry: 0 };   // vehicleOverlap result
 const _au = { position: null, volume: 1, pitch: 1 };
 
 class Character {
@@ -190,7 +202,9 @@ class Character {
     this._qT = new THREE.Quaternion(); this._pT = new THREE.Vector3(); this._colT = -1;   // death collapse (see _planCollapse)
     this._fdx = 0; this._fdz = -1;                         // horizontal direction of the last knock-down push
     this._gBody = null;                                    // body under the feet last fixed step (standing on a vehicle)
-    this._outT = 0; this._outX = 0; this._outZ = 0;        // downed under a vehicle: sliding out before getting up
+    this._outT = 0; this._outX = 0; this._outZ = 0;        // downed / dead under a stopped vehicle: sliding out (see vehicleOverlapSeg)
+    this._outY0 = 0; this._outY1 = 0; this._outD = 0;      // corpse slide: floor at the start / target, distance
+    this._roofT = 0; this._kinT = 0;                       // boxed in beside a hull (→ roof) / kinematic push-out check timer
     this._settle = false;
     this._hitCd = 0; this._pend = 0; this._pendBody = null; this._pendEntity = null;
     this._visible = true; this._lodHidden = false; this._seatParented = false;
@@ -790,7 +804,18 @@ class Character {
     if (this.alive) this.takeDamage(dmg, hit);
     const bv = this.body.velocity, soft = clamp((rel - KNOCK_SPEED) / 4, 0, 1);
     const push = 0.45 + 0.45 * soft;
-    _v4.set((ov.x * push - bv.x * soft) * MASS, (0.4 + 1.2 * soft + rel * 0.16 * soft) * MASS, (ov.z * push - bv.z * soft) * MASS);
+    // knocked aside, off the car's path (the side of its line of travel the character stands on): the downed body no
+    // longer collides with vehicles, so thrown straight ahead it would only be overrun and end up under the car
+    const tl = Math.hypot(ov.x, ov.z), bp = this.body.position;
+    let sx = 0, sz = 0;
+    if (tl > 0.5) {
+      sx = -ov.z / tl; sz = ov.x / tl;
+      const side = (bp.x - o.position.x) * sx + (bp.z - o.position.z) * sz;
+      const sg = Math.abs(side) > 0.12 ? Math.sign(side) : (this.id & 1 ? 1 : -1);
+      const lat = Math.min(4.2, 1.2 + rel * 0.14) * soft * sg;
+      sx *= lat; sz *= lat;
+    }
+    _v4.set((ov.x * push - bv.x * soft + sx) * MASS, (0.4 + 1.2 * soft + rel * 0.16 * soft) * MASS, (ov.z * push - bv.z * soft + sz) * MASS);
     this.ragdoll(_v4, rel < 3 ? 1.1 : 2.2 + Math.min(2, rel * 0.08));
     sys.sound('punch', this, clamp(rel / 12, 0.3, 1));
   }
@@ -799,7 +824,7 @@ class Character {
   _stand() {
     const b = this.body;
     this._phase = NORMAL;
-    this._lie = 0;
+    this._lie = 0; this._outT = 0;
     this.anim.in.ragdoll = false; this.anim.in.dead = false; this.anim.in.getup = -1; this.anim.in.crouch = 0; this.anim.in.tumble = 0;
     if (b) {
       b.fixedRotation = true; b.linearDamping = 0; b.angularDamping = 0;
@@ -834,7 +859,7 @@ class Character {
 
   _freezeDead() {
     this._phase = DEAD;
-    this._deadT = 0;
+    this._deadT = 0; this._outT = 0; this._kinT = 0.25;
     if (this._pinned) { this._pose = null; this._unpin(); }
     this._removeBody();
     this.velocity.set(0, 0, 0);
@@ -894,6 +919,33 @@ class Character {
     if (u >= 1) this._colT = -1;
   }
 
+  /**
+   * A settled corpse (no body) never stays under a car that stopped / creeps (≤ OUT_SLOW) over it: checked every
+   * 0.25 s, it slides out (3 m/s) to the nearest free side, following the floor. Moving cars just roll over it.
+   */
+  _corpseOut(dt) {
+    const g = this.group, sys = this.sys, gp = g.position;
+    if (this._outT <= 0) {
+      if ((this._kinT -= dt) > 0) return;
+      this._kinT = 0.25;
+      const s = (this.look.scale || 1) * 1.55;
+      _v1.set(0, 1, 0).applyQuaternion(g.quaternion);
+      if (!sys.vehicleOverlapSeg(gp.x, gp.z, gp.x + _v1.x * s, gp.z + _v1.z * s, this.position.y, null, _po, OUT_SLOW) || !(_po.pen > 0)) return;
+      const d = Math.min(_po.pen, 4) + 0.1;
+      this._outT = 2; this._outD = d;
+      this._outX = gp.x + _po.nx * d; this._outZ = gp.z + _po.nz * d;
+      const mx = gp.x + _v1.x * s * 0.5, mz = gp.z + _v1.z * s * 0.5, fy = this.position.y + 0.9;
+      this._outY0 = gp.y;
+      this._outY1 = gp.y + sys.floorAt(mx + _po.nx * d, fy, mz + _po.nz * d, _po.vehicle.body) - sys.floorAt(mx, fy, mz, _po.vehicle.body);
+    }
+    this._outT -= dt;
+    const dx = this._outX - gp.x, dz = this._outZ - gp.z, dl = Math.hypot(dx, dz), st = Math.min(dl, 3 * dt);
+    if (dl > 1e-4) { gp.x += dx / dl * st; gp.z += dz / dl * st; this.position.x += dx / dl * st; this.position.z += dz / dl * st; }
+    const ny = this._outY0 + (this._outY1 - this._outY0) * clamp(1 - (dl - st) / (this._outD || 1), 0, 1);
+    this.position.y += ny - gp.y; gp.y = ny;
+    if (dl - st < 0.01 || this._outT <= 0) { this._outT = 0; this._kinT = 0.25; }
+  }
+
   _syncGroup() {
     if (this._seatParented) return;
     this.group.position.copy(this.position);
@@ -942,7 +994,20 @@ class Character {
     }
 
     // ---- never wedged inside / under a vehicle hull: pushed out sideways (see vehicleOverlap)
-    if (sys.pushOut && sys.vehicleOverlap(p.x, p.y - H0, p.z, this._gBody, null, _po)) {
+    // (the vehicle stood on is exempt — but only when the feet are really on top of it, not inside / under its hull)
+    const on = this._gBody && !sys.insideHull(this._gBody, p.x, p.y - H0 + 0.15, p.z) ? this._gBody : null;
+    if (sys.pushOut && sys.vehicleOverlap(p.x, p.y - H0, p.z, on, null, _po)) {
+      if (_po.roof) {
+        // walls / cars / a drop on every side: after a moment the only way out is up onto the roof
+        if (!this._pinned && (this._roofT += h) > 0.35) {
+          this._roofT = 0;
+          const vp = _po.vehicle.position;
+          sys.physics.setPose(b, vp.x, _po.ry + H0 + 0.05, vp.z, b.quaternion);
+          v.set(_po.vx, 0, _po.vz);
+          this._peakY = _po.ry + H0 + 0.05; this._px = vp.x; this._pz = vp.z;
+          return;
+        }
+      } else this._roofT = 0;
       const nx = _po.nx, nz = _po.nz, step = Math.min(_po.pen, 0.14);
       p.x += nx * step; p.z += nz * step;
       const vn = (v.x - _po.vx) * nx + (v.z - _po.vz) * nz;
@@ -954,7 +1019,14 @@ class Character {
     // ---- ground probe
     if (this._jumpT > 0) this._jumpT -= h;
     _v1.set(p.x, p.y, p.z); _v2.set(p.x, p.y - H0 - PROBE, p.z);
-    const hit = sys.physics.raycast(_v1, _v2, sys.groundRay);
+    let hit = sys.physics.raycast(_v1, _v2, sys.groundRay);
+    if (hit && hit.body && (hit.body.collisionFilterGroup & sys.physics.groups.VEHICLE) && sys.insideHull(hit.body, p.x, hit.point.y + 0.15, p.z)) {
+      // a vehicle's floor pan / bumper box under the body's centre while the body is inside / under that hull (a car
+      // dropped / pushed onto the character) is no floor: standing on it would exempt that car from the push-out and
+      // the hover spring would lift the car — probe again past it for the real ground
+      const hb = hit.body;
+      sys.groundRay.ignoreBody = hb; hit = sys.physics.raycast(_v1, _v2, sys.groundRay); sys.groundRay.ignoreBody = null;
+    }
     let grounded = false, gy = 0, pvx = 0, pvy = 0, pvz = 0;
     if (hit && hit.normal.y > SLOPE_NY && this._jumpT <= 0) {
       const reach = this.onGround ? H0 + SNAP : H0 + 0.03 + Math.max(0, -v.y) * h;
@@ -1033,22 +1105,27 @@ class Character {
     }
     const sp = Math.hypot(v.x, v.y, v.z), ws = Math.hypot(w.x, w.y, w.z);
     const calm = near && sp < 0.7 && ws < 1.4;
-    if (this.alive) {
-      // never stand up inside a car that stopped on top of the body: slide out from under it first (≤ 1 s), then get up
-      const due = this._ragT > this._ragDur;
-      if (this._outT > 0 || (due && sys.pushOut && sys.vehicleOverlap(p.x, p.y - 0.6, p.z, null, null, _po))) {
-        if (this._outT <= 0) {
-          this._outT = 1.2;
-          const d = Math.min(_po.pen, 4) + 0.15;
-          this._outX = p.x + _po.nx * d; this._outZ = p.z + _po.nz * d;
-        }
-        this._outT -= h;
-        const dx = this._outX - p.x, dz = this._outZ - p.z, dl = Math.hypot(dx, dz), st = Math.min(dl, 5 * h);
-        if (dl > 1e-4) { p.x += dx / dl * st; p.z += dz / dl * st; }
-        v.x = 0; v.z = 0; w.x *= 0.8; w.y *= 0.8; w.z *= 0.8;
-        b.aabbNeedsUpdate = true;
-        if (dl < 0.05 || this._outT <= 0) { this._outT = 0; if (!sys.vehicleOverlap(p.x, p.y - 0.6, p.z, null, null, _po) || this._ragT > this._ragDur + 6) this._startGetup(); }
-      } else if (((due && calm) || this._ragT > this._ragDur + 3.5) && (sys.pushOut || !sys.vehicleOver(p.x, p.y, p.z))) this._startGetup();
+    // never left lying under a car (alive or dead): once the body has landed, a car stopped / creeping (≤ OUT_SLOW) over
+    // any part of it (feet → head) slides it out to the nearest free side (≤ 1.2 s); a moving car only rolls over it
+    // (run-over), except that a living character whose knock-down time ran out always slides out before getting up
+    const due = this.alive && this._ragT > this._ragDur;
+    if (this._outT <= 0 && sys.pushOut && this._ragT > 0.45) {
+      const lo = Y_LOW - R_LOW, hi = Y_UP + R_UP, fy = this._ragGy === this._ragGy ? this._ragGy : p.y - 0.6;
+      if (sys.vehicleOverlapSeg(p.x + ux * lo, p.z + uz * lo, p.x + ux * hi, p.z + uz * hi, fy, null, _po, due ? Infinity : OUT_SLOW) && _po.pen > 0) {
+        this._outT = 1.2;
+        const d = Math.min(_po.pen, 4) + 0.1;
+        this._outX = p.x + _po.nx * d; this._outZ = p.z + _po.nz * d;
+      }
+    }
+    if (this._outT > 0) {
+      this._outT -= h;
+      const dx = this._outX - p.x, dz = this._outZ - p.z, dl = Math.hypot(dx, dz), st = Math.min(dl, 5 * h);
+      if (dl > 1e-4) { p.x += dx / dl * st; p.z += dz / dl * st; }
+      v.x = 0; v.z = 0; w.x *= 0.8; w.y *= 0.8; w.z *= 0.8;
+      b.aabbNeedsUpdate = true;
+      if (dl < 0.05 || this._outT <= 0) this._outT = 0;
+    } else if (this.alive) {
+      if (((due && calm) || this._ragT > this._ragDur + 3.5) && (sys.pushOut || !sys.vehicleOver(p.x, p.y, p.z))) this._startGetup();
     } else if ((this._ragT > 1.0 && calm && uy < 0.5) || (this._ragT > 1.5 && calm) || this._ragT > 6) this._settle = true;   // still upright: _planCollapse
     this._px = p.x; this._pz = p.z;
   }
@@ -1074,6 +1151,18 @@ class Character {
     if (dl > maxDv) { const s = maxDv / dl; dvx *= s; dvz *= s; }
     v.x += dvx; v.z += dvz;
     pos.x += v.x * h; pos.z += v.z * h;
+    // far LOD has no body to collide with: walking into / spawned inside a parked car's hull is resolved here (checked
+    // every ~4th step while clear, every step while inside)
+    if (live && sys.pushOut && (this._kinT -= h) <= 0) {
+      this._kinT = 0.07;
+      if (sys.vehicleOverlap(pos.x, pos.y, pos.z, null, null, _po) && _po.pen > 0) {
+        const st = Math.min(_po.pen, 0.14);
+        pos.x += _po.nx * st; pos.z += _po.nz * st;
+        const vn = (v.x - _po.vx) * _po.nx + (v.z - _po.vz) * _po.nz;
+        if (vn < 0) { v.x -= vn * _po.nx; v.z -= vn * _po.nz; }
+        this._kinT = 0;
+      }
+    }
     const gy = sys.groundAt(pos.x, pos.z);
     if (this._jumpT > 0) this._jumpT -= h;
     if (!this.onGround || v.y > 0) {
@@ -1388,6 +1477,7 @@ class Character {
     } else if (this._phase === DEAD) {
       this._deadT += dt;
       if (this._colT >= 0) this._updateCollapse(dt);
+      else if (sys.pushOut && !this._seatParented) this._corpseOut(dt);
     } else {
       const b = this.body;
       if (b) {
@@ -1717,49 +1807,31 @@ export function createCharacters(game) {
 
     /**
      * A character standing at feet point (x, footY, z) overlaps a vehicle hull (footprint def.length × def.width turned by
-     * its yaw, height from the body's AABB): out { nx, nz } = unit push direction to the nearest free side (walls / other
-     * cars checked by a ray, else the next side), pen = metres to clear the hull (+ radius), vx / vz = that vehicle's
-     * velocity, vehicle. Ignores boats (decks), the vehicle stood on (`standOn` body) and `ignore`. → bool.
+     * its yaw, height from the body's AABB): out { nx, nz } = unit push direction to the nearest free side, pen = metres
+     * to clear the hull (+ radius), vx / vz = that vehicle's velocity, vehicle, roof (true: every side is blocked by a
+     * wall / another car / a drop / deep water — the only way out is onto the roof at height out.ry; nx = nz = pen = 0).
+     * Ignores boats (decks), the vehicle stood on (`standOn` body) and `ignore`. → bool. Lying bodies: vehicleOverlapSeg.
      */
-    vehicleOverlap(x, footY, z, standOn, ignore, out) {
-      const vl = game.vehicles && !game.vehicles.isStub ? game.vehicles.list : null;
-      if (!Array.isArray(vl) || !vl.length) return false;
-      let best = null, bestPen = 0;
-      for (let i = 0; i < vl.length; i++) {
-        const v = vl[i], d = v && v.def, b = v && v.body;
-        if (!d || !b || !v.position || v === ignore || b === standOn || d.kind === 'boat' || b.world === null) continue;
-        const dx = x - v.position.x, dz = z - v.position.z, hl = num(d.length, 4.5) * 0.5, hw = num(d.width, 1.8) * 0.5;
-        if (dx * dx + dz * dz > (hl + 1) * (hl + 1)) continue;
-        const ab = b.aabb; if (b.aabbNeedsUpdate) b.updateAABB();
-        const top = ab.upperBound.y, bot = ab.lowerBound.y;
-        if (!(top > bot) || footY > top - 0.35 || footY + 1.7 < bot + 0.05) continue;     // on the roof / bed, or below it
-        const fx = Math.sin(num(v.yaw)), fz = Math.cos(num(v.yaw));
-        const lz = dx * fx + dz * fz, lx = dx * fz - dz * fx;                             // local: +z forward, +x left
-        const ox = hw + 0.12 - Math.abs(lx), oz = hl + 0.12 - Math.abs(lz);
-        if (ox <= 0 || oz <= 0) continue;                                                  // outside the hull (+ a margin)
-        const pen = Math.min(ox, oz);
-        if (best && pen <= bestPen) continue;
-        best = v; bestPen = pen;
-        // candidate exits: nearest side first, then the opposite side, then the other axis (both ways)
-        const sx = lx >= 0 ? 1 : -1, sz = lz >= 0 ? 1 : -1;
-        const px = hw + 0.42 - Math.abs(lx), pz = hl + 0.42 - Math.abs(lz);
-        const nearX = ox <= oz;
-        let chosen = false;
-        for (let k = 0; k < 4 && !chosen; k++) {
-          const ax = (k < 2) === nearX;                          // push along local x?
-          const sg = k % 2 === 0 ? 1 : -1;
-          const dist = ax ? (sg > 0 ? px : hw * 2 + 0.42 - px + 0.42) : (sg > 0 ? pz : hl * 2 + 0.42 - pz + 0.42);
-          const lnx = ax ? sx * sg : 0, lnz = ax ? 0 : sz * sg;
-          const wx = lnx * fz + lnz * fx, wz = -lnx * fx + lnz * fz;   // local → world (left = (fz, -fx), fwd = (fx, fz))
-          const ex = x + wx * dist, ez = z + wz * dist;
-          // the exit spot must be clear (walls, other cars) at knee height; rays start outside this hull's footprint
-          const sxw = x + wx * (dist - 0.45), szw = z + wz * (dist - 0.45);
-          if (k < 3 && sys.ray(sxw, footY + 0.5, szw, ex + wx * 0.35, footY + 0.5, ez + wz * 0.35, b)) continue;
-          out.nx = wx; out.nz = wz; out.pen = dist; chosen = true;
-        }
-        out.vx = v.velocity ? num(v.velocity.x) : 0; out.vz = v.velocity ? num(v.velocity.z) : 0; out.vehicle = v;
+    vehicleOverlap(x, footY, z, standOn, ignore, out) { return hullTest(x, z, x, z, footY, standOn, ignore, out, Infinity); },
+
+    /**
+     * A lying body (ground segment a → b, e.g. feet → head, floor height footY) under / inside the hull of a vehicle
+     * moving slower than `maxSpeed` m/s (default: any): out as vehicleOverlap, pen = how far the whole segment slides
+     * along (nx, nz) to clear the hull (+ 0.42 m); out.roof = true (pen = 0) when every side is blocked. → bool.
+     */
+    vehicleOverlapSeg(ax, az, bx, bz, footY, ignore, out, maxSpeed = Infinity) { return hullTest(ax, az, bx, bz, footY, null, ignore, out, maxSpeed); },
+
+    /** True when the world point (x, y, z) lies inside one of body's box shapes (in its own, possibly tilted frame). */
+    insideHull(body, x, y, z) {
+      const sh = body && body.shapes;
+      if (!sh || !sh.length) return false;
+      _hp.set(x, y, z); body.pointToLocalFrame(_hp, _hq);
+      for (let k = 0; k < sh.length; k++) {
+        const he = sh[k].halfExtents, o = body.shapeOffsets[k];
+        if (!he || !o) continue;
+        if (Math.abs(_hq.x - o.x) < he.x - 0.02 && Math.abs(_hq.y - o.y) < he.y && Math.abs(_hq.z - o.z) < he.z - 0.02) return true;
       }
-      return !!best;
+      return false;
     },
 
     /** True when a vehicle body covers (x, z) at about height y. */
@@ -1796,6 +1868,8 @@ export function createCharacters(game) {
   const _camPos = new THREE.Vector3();
   const _sp = new THREE.Vector3(), _wp = new THREE.Vector3(), _ax = new THREE.Vector3(), _cimp = new CANNON.Vec3(), _crel = new CANNON.Vec3();
   const _fxo = { position: _sp, count: 4, scale: 1 };
+  const _hl = new Float64Array(10), _hd = new Float64Array(4);   // hullTest: samples (local x, z), exit distances
+  const _hp = new CANNON.Vec3(), _hq = new CANNON.Vec3();          // insideHull: world / body-frame point
   const SHORE_R = [5, 9, 14, 22, 32, 46, 64, 90, 125, 160];
 
   /**
@@ -1870,6 +1944,91 @@ export function createCharacters(game) {
         }
       }
     }
+  }
+
+  /**
+   * Vehicle hull overlap of a ground segment a → b (a standing character: a = b) — see vehicleOverlap / vehicleOverlapSeg.
+   * The four exits (local ±x / ±z) are tried by the distance the whole body travels, nearest first; an exit counts only
+   * when it is reachable and free (exitFree): otherwise the next one, and with none out.roof = true.
+   */
+  function hullTest(ax, az, bx, bz, footY, standOn, ignore, out, maxSpeed) {
+    const vl = game.vehicles && !game.vehicles.isStub ? game.vehicles.list : null;
+    if (!Array.isArray(vl) || !vl.length) return false;
+    const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5, sh = Math.hypot(bx - ax, bz - az) * 0.5, seg = sh > 0.05, n = seg ? 5 : 1;
+    let best = null, bestPen = 0;
+    for (let i = 0; i < vl.length; i++) {
+      const v = vl[i], d = v && v.def, b = v && v.body;
+      if (!d || !b || !v.position || v === ignore || b === standOn || d.kind === 'boat' || b.world === null) continue;
+      const hl = num(d.length, 4.5) * 0.5, hw = num(d.width, 1.8) * 0.5, R = hl + 1 + sh;
+      const dx = mx - v.position.x, dz = mz - v.position.z;
+      if (dx * dx + dz * dz > R * R) continue;
+      const vel = v.velocity, vx = vel ? num(vel.x) : 0, vz = vel ? num(vel.z) : 0;
+      if (maxSpeed < Infinity && vx * vx + vz * vz > maxSpeed * maxSpeed) continue;
+      const ab = b.aabb; if (b.aabbNeedsUpdate) b.updateAABB();
+      const top = ab.upperBound.y, bot = ab.lowerBound.y;
+      if (!(top > bot) || footY > top - 0.35 || footY + 1.7 < bot + 0.05) continue;     // on the roof / bed, or below it
+      const fx = Math.sin(num(v.yaw)), fz = Math.cos(num(v.yaw));
+      let pen = 0;
+      for (let k = 0; k < n; k++) {
+        const t = n === 1 ? 0.5 : k / (n - 1), px = ax + (bx - ax) * t - v.position.x, pz = az + (bz - az) * t - v.position.z;
+        const lx = px * fz - pz * fx, lz = px * fx + pz * fz;                            // local: +z forward, +x left
+        _hl[k * 2] = lx; _hl[k * 2 + 1] = lz;
+        const ox = hw + 0.12 - Math.abs(lx), oz = hl + 0.12 - Math.abs(lz);               // inside the hull (+ a margin)
+        if (ox > 0 && oz > 0 && Math.min(ox, oz) > pen) pen = Math.min(ox, oz);
+      }
+      if (pen <= 0 || (best && pen <= bestPen)) continue;
+      best = v; bestPen = pen;
+      // distance along each exit direction that puts every sample 0.42 m outside the hull
+      for (let s = 0; s < 4; s++) {
+        const alongX = s < 2, sg = s % 2 === 0 ? 1 : -1, h = alongX ? hw : hl;
+        let dist = 0;
+        for (let k = 0; k < n; k++) dist = Math.max(dist, h + 0.42 - sg * _hl[k * 2 + (alongX ? 0 : 1)]);
+        _hd[s] = dist;
+      }
+      out.nx = 0; out.nz = 0; out.pen = 0; out.roof = false; out.ry = top;
+      for (let tries = 0; tries < 4; tries++) {
+        let s = -1;
+        for (let q = 0; q < 4; q++) if (_hd[q] >= 0 && (s < 0 || _hd[q] < _hd[s])) s = q;
+        const dist = _hd[s]; _hd[s] = -1;
+        const lnx = s === 0 ? 1 : s === 1 ? -1 : 0, lnz = s === 2 ? 1 : s === 3 ? -1 : 0;
+        const wx = lnx * fz + lnz * fx, wz = -lnx * fx + lnz * fz;                       // local → world (left = (fz, -fx), fwd = (fx, fz))
+        if (exitFree(ax, az, bx, bz, seg, wx, wz, dist, footY, v)) { out.nx = wx; out.nz = wz; out.pen = dist; break; }
+      }
+      out.roof = out.pen === 0;
+      out.vx = vx; out.vz = vz; out.vehicle = v;
+    }
+    return !!best;
+  }
+
+  /**
+   * Can a body (segment a → b) slide `dist` m along (wx, wz) out of vehicle v's hull? Nothing (wall, prop, other car)
+   * between the hull edge and the new spot at knee height nor across a lying body's new place, a floor there within
+   * −0.8..+0.6 m of footY (no drop off a bridge / quay / pier, no stepping onto a wall or another car), no deep water,
+   * not inside another vehicle's footprint.
+   */
+  function exitFree(ax, az, bx, bz, seg, wx, wz, dist, footY, v) {
+    const b = v.body, mx = (ax + bx) * 0.5 + wx * dist, mz = (az + bz) * 0.5 + wz * dist, ky = footY + 0.5;
+    const s0 = Math.max(0, dist - 0.45), rx = mx - wx * (dist - s0), rz = mz - wz * (dist - s0);
+    if (sys.ray(rx, ky, rz, mx + wx * 0.35, ky, mz + wz * 0.35, b) || sys.ray(rx, ky + 0.55, rz, mx + wx * 0.35, ky + 0.55, mz + wz * 0.35, b)) return false;
+    if (seg) {
+      const ex0 = ax + wx * dist, ez0 = az + wz * dist, ex1 = bx + wx * dist, ez1 = bz + wz * dist, ly = footY + 0.3;
+      if (sys.ray(ex0, ly, ez0, ex1, ly, ez1, b) || sys.ray(ex1, ly, ez1, ex0, ly, ez0, b)) return false;
+    }
+    const gy = sys.floorAt(mx, footY + 0.9, mz, b);
+    if (!(gy > footY - 0.8 && gy < footY + 0.6)) return false;
+    if (gy < sys.seaLevel + 0.05 && sys.waterColumn(mx, mz) > SWIM_DEPTH) return false;
+    const vl = game.vehicles.list;
+    for (let i = 0; i < vl.length; i++) {
+      const o = vl[i], d = o && o.def, ob = o && o.body;
+      if (o === v || !d || !ob || !o.position || d.kind === 'boat' || ob.world === null) continue;
+      const dx = mx - o.position.x, dz = mz - o.position.z, hl = num(d.length, 4.5) * 0.5 + 0.3, hw = num(d.width, 1.8) * 0.5 + 0.3;
+      if (dx * dx + dz * dz > (hl + hw) * (hl + hw)) continue;
+      const ab = ob.aabb; if (ob.aabbNeedsUpdate) ob.updateAABB();
+      if (gy > ab.upperBound.y - 0.35 || gy + 1.7 < ab.lowerBound.y + 0.05) continue;
+      const fx = Math.sin(num(o.yaw)), fz = Math.cos(num(o.yaw));
+      if (Math.abs(dx * fx + dz * fz) < hl && Math.abs(dx * fz - dz * fx) < hw) return false;
+    }
+    return true;
   }
 
   function bindPhysics() {
