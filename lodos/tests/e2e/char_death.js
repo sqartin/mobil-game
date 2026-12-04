@@ -1,6 +1,7 @@
 // e2e (built game): deaths end lying on the ground + nobody stuck under a car, in real time on the real city.
 // Peds / cops / gang killed by rifle, head shot, melee, explosion, kill() (some while talking / walking) → down within
-// ~2 s and still down 5 s later; a car parked on the downed player → the player is out and up after the knock-down.
+// ~2 s and still down 5 s later; a car parked on the downed player → the player slides out from under it and is up
+// after the knock-down.
 //   node tools/e2e.mjs tests/e2e/char_death.js --name char_death --mobile --quality potato --timeout 600
 await sleep(1200);
 const r = {};
@@ -54,10 +55,13 @@ await wait(0.8);
 pl.character.ragdoll(new V(0, 0, 0), 4);
 await wait(0.6);
 const car = game.vehicles.spawn('sedan', { position: [pl.character.position.x, gy(px, pz) + 0.6, pl.character.position.z], yaw: Math.PI / 2 });
-await wait(0.5);
+// (the car lands on the body within ~0.3 s; a car stopped over a downed body now slides it out right away, so
+// sample right after the landing instead of 0.5 s later)
+await wait(0.05);
 const _po = { nx: 0, nz: 0, pen: 0, vx: 0, vz: 0, vehicle: null };
 const ins = () => { const c = pl.character, q = c.position; return C.vehicleOverlap(q.x, c.state === 'ragdoll' ? q.y - 0.6 : q.y, q.z, null, null, _po); };
-r.underCar = ins();
+r.underCar = false;
+for (let i = 0; i < 20 && !r.underCar; i++) { r.underCar = ins(); if (!r.underCar) await wait(0.05); }
 await shot('car_on_player');
 const tf = clock.t; r.trace = []; let nt = 0;
 while (clock.t - tf < 8 && (ins() || pl.character.state === 'ragdoll')) {
