@@ -3,7 +3,8 @@
 //   shield(entity, { bullet?=1, explosion?=1, crash?=1, other?=1, seatedBullet? }) wraps entity.takeDamage on the
 //       instance: damage whose source is the police (friendly fire: stray bullets, a team-mate's car, a tank shell) is
 //       ignored, the rest is scaled per damage type. seatedBullet: multiplier for bullets while the entity sits in a
-//       vehicle (tank crew). unshield(entity) restores the class method. Idempotent.
+//       vehicle (tank crew) — not for rounds that came through a window (info.cabin, gameplay/combatCabin.js).
+//       unshield(entity) restores the class method. Idempotent.
 //   armorExplode(vehicle, minShare) makes vehicle.explode() a no-op while health > maxHealth·minShare (a chain blast
 //       next to the tank cannot detonate it outright).
 //   isPoliceSource(src) → bool
@@ -34,7 +35,8 @@ export function shield(e, opts = {}) {
     }
     const t = info && info.type;
     let k = t === 'bullet' ? m.bullet : t === 'explosion' ? m.explosion : t === 'vehicle' ? m.vehicle : m.other;
-    if (t === 'bullet' && m.seated !== undefined && e.vehicle) k = m.seated;
+    // aimed rounds through a window (combatCabin: info.cabin) hit as usual; any other bullet reaching a seated crew is scaled
+    if (t === 'bullet' && m.seated !== undefined && e.vehicle && !(info && info.cabin)) k = m.seated;
     if (!(k > 0)) return 0;
     return orig.call(e, amount * k, info);
   };

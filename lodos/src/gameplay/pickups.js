@@ -195,6 +195,7 @@ export function createPickups(game) {
     return true;
   }
 
+  const _lootPos = new THREE.Vector3();
   function dropLoot(character) {
     if (!api.lootEnabled || !character || !character.position) return;
     if (character.team !== 'gang' && character.team !== 'police') return;
@@ -208,7 +209,9 @@ export function createPickups(game) {
       for (let i = owned.length - 1; i >= 0; i--) if (FIREARM_IDS.indexOf(owned[i]) >= 0) { id = owned[i]; break; }
     }
     if (!id) return;
-    const rng = game.rng, pos = character.position;
+    const rng = game.rng, sv = character.vehicle;
+    // shot dead in a car seat (the body stays slumped there): the loot lands outside the driver's door
+    const pos = sv && typeof sv.doorPosition === 'function' ? sv.doorPosition('left', _lootPos) : character.position;
     const world = game.world;
     let y = world && typeof world.heightAt === 'function' ? world.heightAt(pos.x, pos.z) : pos.y;
     if (typeof y !== 'number' || !isFinite(y) || Math.abs(y - pos.y) > 3) y = pos.y;

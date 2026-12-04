@@ -10,7 +10,9 @@
 // isTrafficDriver: true, position, velocity, health, alive, takeDamage, exitVehicle(side), ragdoll(impulse, s),
 // materialize(side?) → Character|null, character }. A real Character is only created when the driver has to appear:
 // the player drags him out (playerVehicle.js calls exitVehicle + ragdoll), the car burns (he bails) or blows up.
-// Evicted drivers run from the player and are removed once far away and unseen.
+// Evicted drivers run from the player and are removed once far away and unseen. The placeholder has head(out) /
+// chest(out) at the driver's seat (aim assist through the glass); a driver shot dead at the wheel becomes a real body
+// slumped in the seat (bikes: thrown off) — deadBody(), see gameplay/combatCabin.js.
 //
 // Reactions: brake + honk for vehicles / people in the lane; a car the player is about to enter while it stands
 // stays put for a few seconds; a hard hit (vehicles.js railKnockout → 'vehicle:mode') turns the car into a physics
@@ -123,12 +125,42 @@ export function createTraffic(game) {
         return dealt;
       },
       exitVehicle(side) { return !!materialize(d, side); },
+      // where the (invisible) driver's head / chest would be: aim assist through the glass (playerFoot.js)
+      head(out) { return seatPoint(d, out, 0.72); },
+      chest(out) { return seatPoint(d, out, 0.42); },
       ragdoll(impulse, seconds) { if (d.character && typeof d.character.ragdoll === 'function') d.character.ragdoll(impulse, seconds); },
       materialize(side) { return materialize(d, side); },
     };
     drivers.set(vehicle, d);
     if (typeof vehicle.setDriver === 'function') vehicle.setDriver(d); else vehicle.driver = d;
     return d;
+  }
+  function seatPoint(d, out, up) {
+    out = out || new THREE.Vector3();
+    const v = d.vehicle;
+    if (!v || typeof v.seatPosition !== 'function') return out.copy(d.position).setY(d.position.y + 1.2);
+    v.seatPosition(0, out); out.y += up;
+    return out;
+  }
+  /**
+   * Shot dead at the wheel (combatCabin: a round through the glass): the placeholder becomes a real body — slumped in
+   * the driver's seat of a car (characters.js keeps it there), thrown off a two-wheeler. The car coasts (vehicles.js).
+   */
+  function deadBody(d, v, info) {
+    const chars = game.characters;
+    if (!v || !info || info.type !== 'bullet' || v.isBoat || !real(chars) || typeof chars.create !== 'function') return;
+    if (v.isBike) { const c = materialize(d, 'left'); if (c) c.kill(info); return; }
+    let c = null;
+    try { c = chars.create({ preset: 'civilian', seed: d.seed, position: [v.position.x, v.position.y + 0.05, v.position.z], yaw: v.yaw, kind: 'ped', team: 'civilian', health: 1 }); } catch (err) { c = null; }
+    if (!c) return;
+    drivers.delete(v);
+    const on = v.engineOn;
+    if (v.driver === d) { if (typeof v.removeOccupant === 'function') v.removeOccupant(d); else v.driver = null; }
+    v.engineOn = on && v.alive;                       // (no engine-start sound for the body taking the seat)
+    if (c.enterVehicle(v, 0) === false) { chars.remove(c); return; }
+    d.character = c; d.position = c.position; d.velocity = c.velocity;
+    c.kill(info);
+    walkers.push({ character: c, t: 0, tick: 0 });
   }
   function dropDriver(vehicle) {
     const d = drivers.get(vehicle);
@@ -162,6 +194,7 @@ export function createTraffic(game) {
     v.controls.throttle = 0; v.controls.brake = 0.25; v.controls.steer = (game.rng.next() - 0.5) * 0.6;
     if (v.lights) v.lights.indicators = null;
     v.horn(true); if (rec) rec.hornOff = game.time.elapsed + 3.5;
+    deadBody(d, v, info);
   }
   /** Shot at / threatened: the driver floors it. */
   function panic(vehicle, threat) {

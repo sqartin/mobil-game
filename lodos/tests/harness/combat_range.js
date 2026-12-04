@@ -197,7 +197,7 @@ while (carShots < 10 && guardV++ < 600) {
 }
 R.vehicle = { shots: carShots, healthLost: r2(h0 - car.health), expected: r2(10 * WEAPONS.rifle.damage * TUNING.vehicleMul) };
 if (!near(h0 - car.health, 10 * WEAPONS.rifle.damage * TUNING.vehicleMul, 1)) fail(`vehicle damage ${h0 - car.health}`);
-// cabin: an occupant with huge health; fire 150 rounds at the glasshouse and 60 at the sills
+// cabin: an occupant with huge health; fire 150 rounds at his head through the side glass and 60 at the sills
 const driver = characters.create({ preset: 'gang_a', team: 'gang', kind: 'npc', position: [-60, 0, 90], health: 1e7 });
 step(2);
 if (typeof driver.enterVehicle === 'function') driver.enterVehicle(car, 0);
@@ -209,16 +209,20 @@ for (const [key, y, count] of [['high', car.def.height * 0.86, 150], ['low', car
   let n = 0, guard = 0;
   while (n < count && guard++ < 4000) {
     if (car.health < 400) { car.repair(); car.health = car.maxHealth; }
-    shooter.muzzle(origin); tmp.set(car.position.x, car.position.y + y, car.position.z); dir.copy(tmp).sub(origin).normalize();
+    shooter.muzzle(origin);
+    if (key === 'high') driver.head(tmp); else tmp.set(car.position.x, car.position.y + y, car.position.z);   // through the side window at his head
+    dir.copy(tmp).sub(origin).normalize();
     log.hits.length = 0;
     if (!inv.isReloading && combat.fire(shooter, origin, dir, { inventory: inv, spreadMul: 0 })) { n++; if (log.hits.some((h) => h.target === driver)) cabinStats[key + 'Hits']++; }
     step(1);
   }
   cabinStats[key] = n;
 }
-R.cabin = { ...cabinStats, rate: r2(cabinStats.highHits / cabinStats.high) };
-if (cabinStats.lowHits !== 0) fail('driver hit through the door sills');
-if (Math.abs(cabinStats.highHits / cabinStats.high - TUNING.cabinChance) > 0.13) fail(`cabin hit rate ${cabinStats.highHits / cabinStats.high}`);
+R.cabin = { ...cabinStats, rate: r2(cabinStats.highHits / cabinStats.high), lowRate: r2(cabinStats.lowHits / cabinStats.low) };
+// gameplay/combatCabin.js: shots through the glass reach whoever they actually cross; a door panel only lets a few through
+const PC = combat.cabin.TUNING.panelChance;
+if (cabinStats.lowHits / cabinStats.low > PC + 0.12) fail(`driver hit through the door sills too often (${cabinStats.lowHits}/${cabinStats.low})`);
+if (cabinStats.highHits / cabinStats.high < 0.5) fail(`cabin hit rate through the glass ${cabinStats.highHits / cabinStats.high}`);
 if (typeof driver.exitVehicle === 'function') driver.exitVehicle();
 car.driver = null; car.occupants.length = 0;
 characters.remove(driver); vehicles.despawn(car);

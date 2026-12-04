@@ -39,7 +39,7 @@ export function createTruck(game, hooks = {}) {
     _pos[0] = sp.x; _pos[1] = y; _pos[2] = sp.z;
     v = safe(() => game.vehicles.spawn('truck', { position: _pos, yaw: num(sp.yaw), color: COLOR, plate: '34 PN 0' + ((Math.random() * 900 + 100) | 0) })) || null;
     if (!v) return false;
-    v.maxHealth = TRUCK.health; v.health = TRUCK.health; v.locked = true; v.cashTruck = true;
+    v.maxHealth = TRUCK.health; v.health = TRUCK.health; v.locked = true; v.cashTruck = true; v.armored = true;   // bulletproof glass (combatCabin.js)
     shell = safe(() => armourShell(v)) || null;
     crew = [];
     const npcs = game.npcs;

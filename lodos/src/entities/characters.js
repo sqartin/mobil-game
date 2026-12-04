@@ -84,6 +84,11 @@
 // Seating: vehicle.seatPosition(i) is the seat cushion; vehicle.seatHeadroom(i) (optional) the free height above it.
 //   The seated character sinks into the cushion, reclines and as a last resort scales down so the head stays under
 //   the roof; vehicle.hideOccupants (tank) hides the model while seated.
+// Death in the seat: a non-player character shot dead (info.type 'bullet') while sitting in a car (not a two-wheeler,
+//   boat, aircraft or the tank) stays seated, slumped (anim pose 'slump', character.slumped = true; state 'dead').
+//   The body comes out when somebody opens the door — enterVehicle() into a seat held by a dead body pulls it out, the
+//   carjack drags it out — or when the vehicle is despawned / the character leaves the seat any other way: it then
+//   falls (ragdoll) instead of standing up. vehicles.js lets the car coast while a dead driver sits at the wheel.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { GRAVITY } from '../core/config.js';
@@ -137,6 +142,7 @@ let _skinNear2 = 1600, _skinned = 0, _skinOn = true; // squared realistic-skin d
 let _full2 = 625, _half2 = 3600; // (wave 3 perf) full-rate / half-rate animation radii² — 14 m / 40 m on potato + low
 let _freeze2 = Infinity; // squared distance beyond which far characters animate at ~4 Hz (game.lod.charFreezeDist())
 const _fallInfo = { type: 'fall' }, _killInfo = { type: 'fall' };
+const _slumpOut = new THREE.Vector3();        // impulse of a body falling out of its seat (filled per use)
 const _po = { nx: 0, nz: 0, pen: 0, vx: 0, vz: 0, vehicle: null };   // vehicleOverlap result
 const _au = { position: null, volume: 1, pitch: 1 };
 
@@ -172,6 +178,7 @@ class Character {
     this.alive = true;
     this.invulnerable = false;
     this.vehicle = null;
+    this.slumped = false;                                   // shot dead in a car seat: the body stays seated (see header)
     this.seat = -1;
     this.body = null;
 
@@ -390,6 +397,7 @@ class Character {
     this.setPose(null);                    // drop sit / talk / cower poses and a seated KINEMATIC pin
     this.sys.game.events.emit('character:died', { character: this, info: info || null });
     if (this.alive) return;                // revived by a death listener
+    if (this.vehicle && this._canSlump(this.vehicle, info)) { this.slumped = true; return; }   // dead at the wheel / in the seat
     if (this.vehicle) this.exitVehicle('left');
     const d = info && info.direction, type = info && info.type;
     const k = type === 'explosion' ? 6.5 : type === 'melee' ? 2.6 : type === 'bullet' ? 1.8 : 0;
@@ -397,7 +405,22 @@ class Character {
     this.ragdoll(_v4, 3);
   }
 
+  /** Shot dead in a car seat: the body stays there (see header). */
+  _canSlump(v, info) {
+    return this.kind !== 'player' && !!info && info.type === 'bullet' && v.alive !== false && !v.isBike && !v.isBoat
+      && !v.isAircraft && !v.hideOccupants && !(v.def && (v.def.kind === 'bike' || v.def.kind === 'boat'));
+  }
+
+  /** A dead body that left its seat (door opened, vehicle gone) falls over instead of standing there. */
+  _fallFromSeat(side) {
+    if (this.alive || this._phase !== NORMAL) return;
+    const s = side < 0 ? -1 : 1, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    _slumpOut.set(cy * 0.9 * s * MASS, 0.3 * MASS, -sy * 0.9 * s * MASS);
+    this.ragdoll(_slumpOut, 3);
+  }
+
   revive(health) {
+    this.slumped = false;
     this.health = clamp(num(health, this.maxHealth), 1, this.maxHealth);
     if (this.alive && this._phase === NORMAL) return;
     this.alive = true;
@@ -463,6 +486,10 @@ class Character {
   enterVehicle(vehicle, seat = 0) {
     if (!vehicle || vehicle.isStub || !this.alive) return false;
     seat = Math.max(0, seat | 0);
+    // a dead body in the wanted seat (shot at the wheel) is pulled out first
+    if (seat === 0 && vehicle.driver && vehicle.driver !== this && vehicle.driver.alive === false && typeof vehicle.driver.exitVehicle === 'function' && vehicle.driver.vehicle === vehicle) {
+      vehicle.driver.exitVehicle(seat % 2 === 0 ? 'left' : 'right');
+    }
     // a taken driver seat: refuse BEFORE giving up the current seat (else the character is left seat-less, body-less)
     if (seat === 0 && typeof vehicle.setDriver === 'function' && vehicle.driver && vehicle.driver !== this) return false;
     if (this.vehicle) this._leaveSeat();
@@ -552,6 +579,7 @@ class Character {
       this.ragdoll(_v4, 2.4);
       if (this.kind !== 'player') this.takeDamage(clamp(5 + (spd - BAIL_SPEED) * 1.5, 5, 45), _fallInfo);
     }
+    if (!this.alive) this._fallFromSeat(leftSide);
     return true;
   }
 
@@ -566,6 +594,7 @@ class Character {
       if (Array.isArray(v.occupants)) { const i = v.occupants.indexOf(this); if (i >= 0) v.occupants.splice(i, 1); }
     }
     this.vehicle = null; this.seat = -1;
+    this.slumped = false;
     this._seatParented = false;
     this._stowWeapons(false);
     this.sys.root.add(this.group);
@@ -676,7 +705,9 @@ class Character {
 
   // --------------------------------------------------------------------------------------------- placement
   teleport(x, y, z, yaw) {
+    const fromSeat = !!this.vehicle && !this.alive;
     if (this.vehicle) this._leaveSeat();
+    if (fromSeat && this._phase === NORMAL) { this._syncGroup(); this._phase = RAG; }   // a body taken out of a seat stays a corpse (below)
     x = num(x, this.position.x); z = num(z, this.position.z);
     y = num(y, NaN); if (y !== y) y = this.sys.groundAt(x, z);
     if (typeof yaw === 'number' && yaw === yaw) this.yaw = wrapAngle(yaw);
@@ -1458,14 +1489,14 @@ class Character {
     }
     I.vy = this.velocity.y - this._pvy;
     I.ragdoll = this._phase === RAG;
-    I.dead = !this.alive;
+    I.dead = !this.alive && !this.slumped;
     I.aim = this._aim && this._phase === NORMAL;
     I.aimPitch = this._aimPitch;
     I.aimYaw = this._face !== null ? angleDelta(this.yaw, this._face) : 0;
     I.oneHanded = !!v;
     if (v) {
       const vd = v.def;   // vehicleDefs riderPose: astride two-wheelers / jet ski ('ride'), else the car poses
-      I.pose = vd && vd.riderPose ? vd.riderPose : this.seat === 0 ? 'drive' : 'passenger';
+      I.pose = this.slumped ? 'slump' : vd && vd.riderPose ? vd.riderPose : this.seat === 0 ? 'drive' : 'passenger';
       I.steer = v.controls ? num(v.controls.steer) : 0;
       I.grips = null;       // the handlebar grip is vehicleRider.gripBars (vehicles.js lateUpdate), not this animator
     } else { I.pose = this._pose; I.grips = null; }
@@ -1900,6 +1931,7 @@ export function createCharacters(game) {
       c.position.set(p.x, sys.floorAt(p.x, p.y + 1.2, p.z, vehicle.body || null), p.z);     // bridge decks count (not the sea below)
       if (c._physics) c._addBody();
       c._syncGroup();
+      if (!c.alive) c._fallFromSeat(1);
     }
   }
 
